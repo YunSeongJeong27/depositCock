@@ -15,7 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 가입 이메일 인증, 아이디 로그인, 아이디 찾기, 비밀번호 찾기·변경, 내 정보 휴대폰 변경 (2026-11-20).
+ * 가입 이메일 인증, 아이디 로그인, 아이디 찾기, 비밀번호 찾기·변경 (2026-11-20).
  * 관리자의 아이디·정보 변경은 SellerPhoneAndAdminAccountTest.
  * 메일은 TestMailbox 가 받고 테스트가 인증번호·아이디·임시 비밀번호를 읽는다.
  */
@@ -202,42 +202,19 @@ class AccountTest extends IntegrationTest {
         login(loginId, "newpass456");
     }
 
-    /** 내 정보의 휴대폰 변경은 가입 이메일로 받은 인증번호를 넣어야 된다. 내 정보 저장으로는 안 바뀜 */
+    /** 내 정보에서 휴대폰을 인증 없이 바꾸면 바뀐 번호로 아이디를 찾는다 (2026-11-25: 인증 없이) */
     @Test
-    void phoneChangeNeedsEmailCode() throws Exception {
+    void profilePhoneChangeIsUsedForFinding() throws Exception {
         String email = uniqueEmail();
         Cookie seller = signup(email);
-        // 내 정보 저장에 휴대폰을 같이 보내도 바뀌지 않음 (2026-11-09 에는 인증 없이 바뀌었음)
         mvc.perform(withJson(put("/api/seller/profile").cookie(seller), Map.of("displayName", "공구장",
-                        "phone", "010-7777-8888")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.phone").value(PHONE));
-        // 인증번호를 받기 전
-        mvc.perform(withJson(put("/api/seller/phone").cookie(seller), Map.of("phone", "010-5555-6666", "code", "123456")))
-                .andExpect(jsonPath("$.code").value("EMAIL_CODE_NOT_SENT"));
-        // 로그인 없이는 못 받음
-        mvc.perform(post("/api/seller/phone/email-code")).andExpect(status().isUnauthorized());
-        mvc.perform(post("/api/seller/phone/email-code").cookie(seller))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.validMinutes").value(10));
-        assertThat(mailbox.lastBodyTo(email)).contains("휴대폰 번호 변경 인증번호");
-        String code = mailbox.lastCodeTo(email);
-        // 번호 형식이 틀리면 인증번호를 보기 전에 막음 (틀린 횟수를 쓰지 않음)
-        mvc.perform(withJson(put("/api/seller/phone").cookie(seller), Map.of("phone", "1234", "code", code)))
-                .andExpect(jsonPath("$.code").value("PHONE_INVALID"));
-        String wrong = code.equals("000000") ? "111111" : "000000";
-        mvc.perform(withJson(put("/api/seller/phone").cookie(seller), Map.of("phone", "010-5555-6666", "code", wrong)))
-                .andExpect(jsonPath("$.code").value("EMAIL_CODE_WRONG"));
-        assertThat(jdbc.queryForObject("select failed_attempts from email_verification where email = ? and purpose = 'PHONE'",
-                Integer.class, email)).isEqualTo(1);
-        mvc.perform(withJson(put("/api/seller/phone").cookie(seller), Map.of("phone", "010 5555 6666", "code", code)))
+                        "phone", "010 5555 6666")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.phone").value("010-5555-6666"));
-        // 인증번호는 한 번만
-        mvc.perform(withJson(put("/api/seller/phone").cookie(seller), Map.of("phone", "010-1111-2222", "code", code)))
-                .andExpect(jsonPath("$.code").value("EMAIL_CODE_NOT_SENT"));
-        // 바뀐 번호로 아이디 찾기
+        mvc.perform(withJson(post("/api/auth/find-login-id"), Map.of("email", email, "phone", PHONE)))
+                .andExpect(jsonPath("$.code").value("ACCOUNT_NOT_FOUND"));
         mvc.perform(withJson(post("/api/auth/find-login-id"), Map.of("email", email, "phone", "010-5555-6666")))
                 .andExpect(status().isOk());
+        assertThat(mailbox.lastBodyTo(email)).contains("아이디: " + loginIdOf(email));
     }
 }

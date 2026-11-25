@@ -19,7 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * 판매자 휴대폰 번호(가입 때 받음, 인증 없음), 관리자가 판매자 계정을 직접 만들기·정보 고치기 (2026-11-09 사용자 요청).
- * 2026-11-20: 아이디 추가, 관리자 [정보 수정]에서 아이디도, 관리자 자신의 이메일도 바꿈. 내 정보 휴대폰 변경은 이메일 인증 (AccountTest)
+ * 2026-11-20: 아이디 추가, 관리자 [정보 수정]에서 아이디도, 관리자 자신의 이메일도 바꿈
  */
 class SellerPhoneAndAdminAccountTest extends IntegrationTest {
 
@@ -62,11 +62,15 @@ class SellerPhoneAndAdminAccountTest extends IntegrationTest {
         assertThat(adminRow(admin, email).get("phone").asText()).isEqualTo("010-9876-5432");
         assertThat(adminRow(admin, email).get("loginId").asText()).isEqualTo(loginId);
 
-        // 내 정보 저장으로는 휴대폰이 안 바뀜 (2026-11-20: 이메일 인증번호를 넣어야 바뀜, AccountTest.phoneChangeNeedsEmailCode)
+        // 내 정보: 휴대폰 번호를 안 보내면 그대로, 보내면 바뀜(인증 없음), 빈 값이면 지움
         mvc.perform(withJson(put("/api/seller/profile").cookie(seller), Map.of("displayName", "공구장")))
                 .andExpect(jsonPath("$.phone").value("010-9876-5432"));
+        mvc.perform(withJson(put("/api/seller/profile").cookie(seller), Map.of("displayName", "공구장", "phone", "01011112222")))
+                .andExpect(jsonPath("$.phone").value("010-1111-2222"));
+        mvc.perform(withJson(put("/api/seller/profile").cookie(seller), Map.of("displayName", "공구장", "phone", "123")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PHONE_INVALID"));
         mvc.perform(withJson(put("/api/seller/profile").cookie(seller), Map.of("displayName", "공구장", "phone", "")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.phone").value("010-9876-5432"));
+                .andExpect(jsonPath("$.phone").isEmpty());
     }
 
     @Test

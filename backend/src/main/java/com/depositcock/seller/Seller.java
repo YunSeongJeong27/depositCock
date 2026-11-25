@@ -54,7 +54,7 @@ public class Seller extends BaseTimeEntity {
     private String displayName;
 
     /** 휴대폰 번호, 숫자만 (2026-11-09). 관리자가 연락할 때·아이디/비밀번호 찾기(2026-11-20)에 씀. 휴대폰 인증은 안 함.
-     * 판매자는 내 정보에서 가입 이메일 인증번호를 넣고 바꾼다. 이 칸이 생기기 전 가입자·환경변수로 만든 관리자는 null */
+     * 판매자는 내 정보에서 인증 없이 바꾼다. 이 칸이 생기기 전 가입자·환경변수로 만든 관리자는 null */
     @Setter
     private String phone;
 

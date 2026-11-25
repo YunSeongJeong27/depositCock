@@ -76,7 +76,7 @@ public class SellerService {
                 .orElseThrow(() -> new ApiException(ErrorCode.LOGIN_REQUIRED));
     }
 
-    /** 내 정보 저장 (이름·기본 계좌). 휴대폰은 이메일 인증을 거쳐 따로 (account.AccountService.changePhone, 2026-11-20) */
+    /** 내 정보 저장: 이름·기본 계좌·휴대폰 (휴대폰은 인증 없이 바로, 2026-11-25 사용자 결정) */
     @Transactional
     public Seller updateProfile(Long sellerId, UpdateProfileRequest request) {
         Seller seller = get(sellerId);
@@ -84,6 +84,9 @@ public class SellerService {
         seller.setDefaultBankName(Texts.blankToNull(request.defaultBankName()));
         seller.setDefaultAccountNumber(Texts.blankToNull(request.defaultAccountNumber()));
         seller.setDefaultAccountHolder(Texts.blankToNull(request.defaultAccountHolder()));
+        if (request.phone() != null) {
+            seller.setPhone(phoneOrNull(request.phone()));
+        }
         return seller;
     }
 
