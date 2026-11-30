@@ -2276,7 +2276,21 @@ Redirect URI http://localhost:8080/band/callback,
 - 댓글 작성 (공개 코드 여러 곳): POST https://openapi.band.us/v2/band/post/comment/create
 (access_token, band_key, post_key, body). 실제 토큰으로는 미검증
 - 이 Claude 클라우드 서버에서는 developers.band.us, openapi.band.us, web.archive.org 접속이 막힘
-(프록시 403, 2026-11-30). 실제 호출 확인은 사용자 맥북에서
+(프록시 403, 2026-11-30). 실제 호출 확인은 사용자 맥북에서. GitHub 공개 저장소는 읽을 수 있음
+- 가이드 "Open API Examples"에 걸린 언어별 예제 저장소 (사용자 캡처): JS github.com/jiwoo-choi/band-api-example,
+Kotlin github.com/hyungseok-park/KotlinBandOpenAPI, Perl heetakchoi/bandopenapi, Dart gasigogi/bandopenapi,
+Ruby iyaacs/band_open_api-rb, C minkuk-kim/bandopenapi, Python voyageth/bandopenapi
+- 위 JS·Kotlin 예제에서 확인 (2026-11-30):
+  - "짧은 간격의 호출은 거부됩니다. 10초 정도의 시간 간격을 유지하세요." (JS 예제 문서 tips)
+  - 토큰: [밴드 계정 연동] → 가입한 밴드 중 권한을 줄 밴드를 고름 → `ZQ`로 시작하는 토큰.
+    Redirect URL은 "제 3자가 우리가 만든 앱을 사용"할 때 쓰고 예제에서는 임의 값 (JS 예제 문서)
+  - 모든 호출은 쿼리에 access_token. 밴드 목록 GET /v2.1/bands (result_data.bands[].band_key),
+    글 목록 GET /v2/band/posts (band_key, locale), 글 상세 GET /v2.1/band/post,
+    댓글 목록 GET …/band/post/comments (band_key, post_key, sort=+created_at; 버전이 JS v2, Kotlin v2.1로 다름 → 실제 호출로 확인),
+    댓글 작성 POST /v2/band/post/comment/create (band_key, post_key, body), 댓글 삭제 POST /v2/band/post/comment/remove (comment_key),
+    권한 조회 GET /v2/band/permissions (band_key, permissions=posting,commenting,contents_deletion)
+  - 가이드 페이지 주소: developers.band.us/develop/guide/api/{get_user_information, get_post, write_post, remove_post,
+    get_comments, write_comment, remove_comment, get_post_permission, get_albums, get_photos}
 
 9. 경쟁·시장 조사 결과 (2026-10-08 ~ 10-12, 원문 확인 기준)
 --------------------------------------------------------------------------
