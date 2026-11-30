@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, errorMessage } from '../../api'
 import { useAuth } from '../../auth'
 import { ErrorBox } from '../../components/Ui'
@@ -84,18 +84,19 @@ export default function Profile() {
     <div>
       <h1>내 정보</h1>
       <div className="card">
-        <div><b>{me.email}</b></div>
+        <div><b>{me.loginId}</b> <span className="muted small">· {me.email}</span></div>
         <div className="muted small">
           플랜: {me.plan === 'TRIAL' ? `무료 체험 · ${me.trialEndsAt.substring(0, 10)}까지` : `유료 · ${me.paidUntil ? me.paidUntil + '까지' : '만료일 없음'}`}
           {me.expired && <span style={{ color: 'var(--danger)' }}> · 기간 만료</span>}
         </div>
+        <div className="small mt"><Link to="/find-account?tab=change">비밀번호 변경</Link></div>
       </div>
       <form className="card" onSubmit={submit}>
         <label className="field"><span>판매자 이름</span>
           <input type="text" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} required />
         </label>
         <label className="field"><span>휴대폰 번호</span>
-          <input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="010-0000-0000" />
+          <input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="010-0000-0000" autoComplete="tel" />
           <span className="muted small" style={{ fontWeight: 400 }}>{T.sellerPhoneHint}</span>
         </label>
         <h3>기본 입금 계좌</h3>
