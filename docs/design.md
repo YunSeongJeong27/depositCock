@@ -2291,6 +2291,17 @@ Ruby iyaacs/band_open_api-rb, C minkuk-kim/bandopenapi, Python voyageth/bandopen
     권한 조회 GET /v2/band/permissions (band_key, permissions=posting,commenting,contents_deletion)
   - 가이드 페이지 주소: developers.band.us/develop/guide/api/{get_user_information, get_post, write_post, remove_post,
     get_comments, write_comment, remove_comment, get_post_permission, get_albums, get_photos}
+- 가이드 캡처로 확인 (2026-11-30, 사용자):
+  - 글 목록 조회: GET https://openapi.band.us/v2/band/posts, 필수 access_token·band_key·locale(ex. en_US). 최신순.
+    응답 result_code(성공 1), result_data.paging.next_params, result_data.items[].
+    다음 페이지는 next_params(after, limit, band_key, access_token)를 그대로 파라미터로 보냄 + locale. 이전 페이지(previous_params)는 제공 안 함.
+    next_params 안에 access_token이 들어 있으므로 로그에 그대로 찍지 않는다.
+    items[]: content(HTML 이스케이프, `<band:refer user_key="…">이름</band:refer>`·`<band:hashtag>` 태그 포함), author{name, description, role,
+    profile_image_url, user_key}, post_key, comment_count, created_at, photos[], emotion_count, latest_comments[]{body, author, created_at}, band_key.
+    시간 값은 모두 epoch time (예시 값 1444288237000 → 밀리초)
+  - 댓글 작성: POST https://openapi.band.us/v2/band/post/comment/create, 필수 access_token·band_key·post_key·body.
+    응답 {"result_code":1,"result_data":{"message":"success"}}. 어느 댓글에 대한 답글인지 지정하는 파라미터가 없음 → 글 아래 새 댓글로 달림
+  - 댓글 목록 조회 페이지는 아직 못 봄 (버전 v2/v2.1, 페이지 넘김, 댓글 본문 태그 여부 확인 필요)
 
 9. 경쟁·시장 조사 결과 (2026-10-08 ~ 10-12, 원문 확인 기준)
 --------------------------------------------------------------------------
