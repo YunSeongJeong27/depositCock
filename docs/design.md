@@ -2253,6 +2253,31 @@ author{name, description, user_key, ...}}, result_data.paging.next_params(맵)
 - 토큰은 "해당 밴드에 가입해 글을 볼 수 있는 계정" 기준.
 다른 사람 계정을 OAuth로 연동할 때 추가 심사가 있는지는 모름.
 
+8-1. 밴드 Open API 신청·개발 가이드 확인 (2026-11-30, 사용자 캡처 + 공개 코드)
+- 용도: 입금콕과 별개로 판매자마다 따로 주는 로컬 프로그램(댓글 집계·자동 답글).
+방식 B = 판매자가 각자 자기 밴드 계정으로 서비스 등록 → 자기 토큰을 설정에 넣음 [결정, 2026-11-30 사용자].
+방식 A(운영자 앱 하나 + 판매자별 토큰을 DB에 저장)는 쓰지 않음
+- 사용자 신청 (2026-11-30 16:37, 상태 "발급 심사중", 약 일주일, 거절 사유 비공개):
+목록의 개발 유형 REST API, 서비스 이름 GongguCommentHelper / 공구 댓글 집계, 서비스 유형 생산성,
+Redirect URI http://localhost:8080/band/callback,
+이용 목적 "제가 운영하는 네이버 밴드의 게시글 댓글을 읽어 공동구매 주문(닉네임, 상품, 수량)을 집계하는데 사용할 것입니다"
+- 등록 조건: 밴드 계정에 휴대폰 번호 인증이 있어야 함
+(없으면 "Your phone number verification is required." 팝업, 사용자 확인)
+- 개발 가이드 메뉴 (developers.band.us, 사용자 캡처): 로그인 - OAuth 토큰 얻기, 사용자 정보 조회, 밴드 목록 조회,
+글 목록 조회, 글 상세 조회, 글 쓰기, 글 삭제, 댓글 목록 조회, 댓글 작성, 댓글 삭제, 쓰기/삭제 권한 조회,
+앨범 목록 조회, 사진 목록 조회, 오류 처리, Open API Examples. 각 페이지 내용은 사용자가 캡처로 보내 주기로 함
+- 토큰 (가이드 캡처): "밴드 개발자 센터의 '내 서비스'에서 클라이언트마다 '밴드 계정 연동'을 클릭"
+→ 로그인한 사용자 한 사람의 권한으로만 API 사용. 방식 B는 이 버튼으로 토큰을 받음
+(code 교환 없음, `ZQ`로 시작, 유효기간 약 10년: 공개 프로젝트 README·주석 기준)
+- OAuth (가이드 캡처, 방식 A용): GET https://auth.band.us/oauth2/authorize?response_type=code&client_id=…&redirect_uri=…
+→ 302 {redirect_uri}?code=… → https://auth.band.us/oauth2/token?grant_type=authorization_code&code=…,
+헤더 Authorization: Basic {client_id}:{client_secret} 조합값.
+등록 화면 redirect_uri 칸에는 "서비스의 도메인까지만" 입력 (안내 뒷부분은 캡처에서 잘림)
+- 댓글 작성 (공개 코드 여러 곳): POST https://openapi.band.us/v2/band/post/comment/create
+(access_token, band_key, post_key, body). 실제 토큰으로는 미검증
+- 이 Claude 클라우드 서버에서는 developers.band.us, openapi.band.us, web.archive.org 접속이 막힘
+(프록시 403, 2026-11-30). 실제 호출 확인은 사용자 맥북에서
+
 9. 경쟁·시장 조사 결과 (2026-10-08 ~ 10-12, 원문 확인 기준)
 --------------------------------------------------------------------------
 9-1. 공구가 열리는 곳
