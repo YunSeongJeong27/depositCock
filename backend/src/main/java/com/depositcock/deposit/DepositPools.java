@@ -15,8 +15,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * 입금 계좌별 거래내역 묶음 (2026-10-27 사용자 결정 "같은 계좌를 쓰는 공구끼리 입금 연동").
- * 한 판매자 안에서 공구 입금 계좌번호(숫자만)가 같은 공구들이 한 묶음이다. 거래내역은 공구가 아니라 이 묶음에 저장하고,
+ * 입금 계좌별 거래내역 묶음 (v1 2026-10-27 사용자 결정 "같은 계좌를 쓰는 공구끼리 입금 연동").
+ * 공구 입금 계좌번호(숫자만)가 같은 공구들이 한 묶음이다. 거래내역은 공구가 아니라 이 묶음에 저장하고,
  * 묶음의 공구 주문 전체와 한 번에 대조한다. 어느 공구에서 확정·처리 완료하든 묶음의 모든 공구에 반영된다.
  */
 @Component
@@ -28,8 +28,8 @@ public class DepositPools {
     private final DepositRowRepository rowRepository;
     private final DepositConfirmationRepository confirmationRepository;
 
-    /** 한 판매자의 한 입금 계좌와 그 계좌를 쓰는 공구들 (공구 id 순) */
-    public record Pool(Long sellerId, String accountKey, List<GroupBuy> groupBuys) {
+    /** 한 입금 계좌와 그 계좌를 쓰는 공구들 (공구 id 순) */
+    public record Pool(String accountKey, List<GroupBuy> groupBuys) {
 
         public Set<Long> groupBuyIds() {
             return groupBuys.stream().map(GroupBuy::getId).collect(Collectors.toSet());
@@ -51,13 +51,12 @@ public class DepositPools {
     }
 
     public Pool of(GroupBuy groupBuy) {
-        Long sellerId = groupBuy.getSeller().getId();
         String key = accountKey(groupBuy);
-        List<GroupBuy> same = groupBuyRepository.findBySellerIdOrderByIdDesc(sellerId).stream()
+        List<GroupBuy> same = groupBuyRepository.findAllByOrderByIdDesc().stream()
                 .filter(g -> accountKey(g).equals(key))
                 .sorted(Comparator.comparing(GroupBuy::getId))
                 .toList();
-        return new Pool(sellerId, key, same);
+        return new Pool(key, same);
     }
 
     /**
@@ -69,16 +68,15 @@ public class DepositPools {
         if (oldKey.equals(newKey)) {
             return;
         }
-        Long sellerId = groupBuy.getSeller().getId();
-        boolean oldStillUsed = groupBuyRepository.findBySellerIdOrderByIdDesc(sellerId).stream()
+        boolean oldStillUsed = groupBuyRepository.findAllByOrderByIdDesc().stream()
                 .anyMatch(g -> !g.getId().equals(groupBuy.getId()) && accountKey(g).equals(oldKey));
         if (!oldStillUsed) {
-            uploadRepository.findBySellerIdAndAccountKeyOrderByIdDesc(sellerId, oldKey).forEach(u -> u.moveTo(newKey));
+            uploadRepository.findByAccountKeyOrderByIdDesc(oldKey).forEach(u -> u.moveTo(newKey));
         }
     }
 
     /**
-     * 공구를 지우기 전 (공구 삭제 = 주문·입금 정보 파기): 이 공구 주문에 확정된 입금 줄은 지운다.
+     * 공구를 지우기 전: 이 공구 주문에 확정된 입금 줄은 지운다.
      * 이 계좌를 쓰는 다른 공구가 없으면 계좌의 거래내역 전체를 지운다. 다른 공구가 쓰면 나머지 입금 줄은 그 공구들 것이라 남긴다
      */
     public void beforeDelete(GroupBuy groupBuy, LocalDateTime now) {
@@ -86,12 +84,10 @@ public class DepositPools {
         List<Long> confirmedRows = confirmationRepository.findActiveByGroupBuyIds(Set.of(groupBuy.getId())).stream()
                 .map(DepositConfirmation::getDepositRowId).filter(Objects::nonNull).toList();
         boolean shared = pool.groupBuys().size() > 1;
-        List<DepositUpload> uploads = shared ? List.of()
-                : uploadRepository.findBySellerIdAndAccountKeyOrderByIdDesc(pool.sellerId(), pool.accountKey());
+        List<DepositUpload> uploads = shared ? List.of() : uploadRepository.findByAccountKeyOrderByIdDesc(pool.accountKey());
         List<Long> rowIds = shared ? confirmedRows
                 : uploads.stream().flatMap(u -> rowRepository.findByUploadId(u.getId()).stream()).map(DepositRow::getId).toList();
         if (!rowIds.isEmpty()) {
-            // 지울 입금 줄을 가리키는 확정 기록의 연결을 먼저 비운다 (행 수정 일시를 남기려고)
             confirmationRepository.unlinkDepositRows(rowIds, now);
         }
         if (shared) {

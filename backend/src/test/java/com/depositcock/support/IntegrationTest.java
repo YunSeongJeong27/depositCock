@@ -1,11 +1,17 @@
 package com.depositcock.support;
 
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import com.depositcock.settings.SettingKey;
+import com.depositcock.settings.Settings;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -16,17 +22,20 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 통합 테스트 공통: H2 메모리 DB + MockMvc. 테스트마다 DB 를 비우지 않으므로 이메일·데이터는 테스트마다 다르게 만든다.
+ * 통합 테스트 공통: H2 메모리 DB + MockMvc + 가짜 밴드. 테스트마다 DB 를 비우지 않으므로 밴드 글 key 는 테스트마다 다르게 만든다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Import(TestMockMvcConfig.class)
+@Import(TestConfig.class)
 public abstract class IntegrationTest {
+
+    private static final AtomicInteger SEQUENCE = new AtomicInteger();
 
     @Autowired
     protected MockMvc mvc;
@@ -35,34 +44,26 @@ public abstract class IntegrationTest {
     protected ObjectMapper objectMapper;
 
     @Autowired
-    private org.springframework.jdbc.core.JdbcTemplate settingsJdbc;
+    protected FakeBandApi band;
 
-    /**
-     * 댓글 주문 기능은 관리자가 열어야 쓸 수 있다 (2026-10-15). 기존 테스트는 열린 상태를 가정하므로 매번 전체 공개로 둔다.
-     * 닫힌 상태는 CommentFeatureAccessTest 가 직접 바꿔서 확인한다.
-     */
-    @org.junit.jupiter.api.BeforeEach
-    void openCommentFeature() {
-        setCommentFeatureOpen(true);
-        // 회원가입 받기는 처음 값(받음)으로. 끈 상태는 SignupOpenTest 가 직접 바꿔서 확인한다 (2026-11-09)
-        settingsJdbc.update("delete from app_setting where setting_key = 'signup_open'");
-        // 은행앱 화면 캡처로 올리기도 처음 값(씀)으로. 끈 상태는 DepositCaptureAccessTest 가 확인한다 (2026-11-09)
-        settingsJdbc.update("delete from app_setting where setting_key = 'deposit_capture_open'");
-    }
+    @Autowired
+    protected Settings settings;
 
-    protected void setCommentFeatureOpen(boolean open) {
-        if (settingsJdbc.update("update app_setting set setting_value = ? where setting_key = 'comment_feature_open'",
-                String.valueOf(open)) == 0) {
-            settingsJdbc.update("insert into app_setting (setting_key, setting_value, updated_at) "
-                    + "values ('comment_feature_open', ?, CURRENT_TIMESTAMP)", String.valueOf(open));
+    @BeforeEach
+    void resetBand() {
+        band.reset();
+        settings.set(SettingKey.BAND_TOKEN, "test-token");
+        settings.set(SettingKey.BAND_USER_NAME, FakeBandApi.SELLER_NAME);
+        settings.set(SettingKey.BAND_USER_KEY, FakeBandApi.SELLER_KEY);
+        for (SettingKey key : List.of(SettingKey.REPLY_ORDER_ENABLED, SettingKey.REPLY_CANCEL_ENABLED,
+                SettingKey.REPLY_PAID_ENABLED, SettingKey.REPLY_ORDER_TEMPLATE, SettingKey.REPLY_CANCEL_TEMPLATE,
+                SettingKey.REPLY_PAID_TEMPLATE)) {
+            settings.set(key, null);
         }
     }
 
-    private static int sequence = 0;
-
-    protected static synchronized String uniqueEmail() {
-        sequence++;
-        return "seller" + System.nanoTime() + "_" + sequence + "@test.local";
+    protected static String uniquePostKey() {
+        return "post-" + System.nanoTime() + "-" + SEQUENCE.incrementAndGet();
     }
 
     protected String json(Object value) throws Exception {
@@ -74,55 +75,69 @@ public abstract class IntegrationTest {
         return body.isEmpty() ? objectMapper.nullNode() : objectMapper.readTree(body);
     }
 
-    /** 가입 후 로그인 쿠키를 돌려준다. */
-    protected Cookie signup(String email) throws Exception {
-        MvcResult result = mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("email", email, "password", "password123", "displayName", "공구장", "phone", "010-1234-5678"))))
-                .andExpect(status().isOk()).andReturn();
-        return result.getResponse().getCookie("DC_TOKEN");
-    }
-
-    protected Cookie login(String email, String password) throws Exception {
-        MvcResult result = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("email", email, "password", password))))
-                .andExpect(status().isOk()).andReturn();
-        return result.getResponse().getCookie("DC_TOKEN");
-    }
-
     protected MockHttpServletRequestBuilder withJson(MockHttpServletRequestBuilder builder, Object body) throws Exception {
         return builder.contentType(MediaType.APPLICATION_JSON).content(json(body));
     }
 
-    /** 기본 공구 설정 요청 본문. 필요한 값만 바꿔 쓴다. */
-    protected static Map<String, Object> groupBuyBody(String title, List<Map<String, Object>> products) {
-        Map<String, Object> body = new java.util.HashMap<>();
+    protected JsonNode getJson(String url) throws Exception {
+        return read(mvc.perform(get(url)).andExpect(status().isOk()).andReturn());
+    }
+
+    protected JsonNode postJson(String url, Object body) throws Exception {
+        return read(mvc.perform(withJson(post(url), body)).andExpect(status().isOk()).andReturn());
+    }
+
+    /** 상품 한 줄 (번호는 목록 순서) */
+    protected static Map<String, Object> product(String name, String size, int price, String... keywords) {
+        Map<String, Object> p = new HashMap<>();
+        p.put("name", name);
+        p.put("sizeText", size);
+        p.put("unitPrice", price);
+        p.put("stockLimit", null);
+        p.put("keywords", List.of(keywords));
+        return p;
+    }
+
+    protected static Map<String, Object> groupBuyBody(String postKey, String title, List<Map<String, Object>> products) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("bandKey", "band-1");
+        body.put("bandName", "우리동네 공구");
+        body.put("postKey", postKey);
+        body.put("postSummary", "공구 글 본문");
         body.put("title", title);
-        body.put("description", "설명");
         body.put("closeAt", null);
+        body.put("numberKeywords", true);
         body.put("bankName", "토스뱅크");
-        body.put("accountNumber", "1000-0000-0000");
+        body.put("accountNumber", "1000-" + Math.abs(postKey.hashCode() % 10000) + "-0000");
         body.put("accountHolder", "홍길동");
-        body.put("pickupEnabled", true);
-        body.put("pickupPrepayEnabled", true);
-        body.put("pickupOnsiteEnabled", false);
-        body.put("deliveryEnabled", false);
-        body.put("shippingFeeType", "NONE");
-        body.put("shippingFee", 0);
-        body.put("orderChannel", "LINK_ONLY"); // 닉네임 선택. 댓글 주문 테스트는 LINK_AND_COMMENT 로 바꾼다
-        body.put("unitAddressFieldEnabled", false);
-        body.put("kakaoInquiryUrl", null);
-        body.put("adminNames", null);
-        body.put("products", products);
-        body.put("pickupPoints", List.of());
+        body.put("adminNames", "부매니저");
+        body.put("products", new ArrayList<>(products));
         return body;
     }
 
-    protected static Map<String, Object> product(String name, int price, Integer stockLimit) {
-        Map<String, Object> p = new java.util.HashMap<>();
-        p.put("name", name);
-        p.put("unitPrice", price);
-        p.put("stockLimit", stockLimit);
-        p.put("perOrderLimit", null);
-        return p;
+    /** 공구를 만들고 id 를 돌려준다 */
+    protected long createGroupBuy(String postKey, List<Map<String, Object>> products) throws Exception {
+        return postJson("/api/group-buys", groupBuyBody(postKey, "게장 공구", products)).get("id").asLong();
+    }
+
+    protected JsonNode sync(long groupBuyId) throws Exception {
+        return postJson("/api/group-buys/" + groupBuyId + "/sync", Map.of());
+    }
+
+    protected JsonNode detail(long groupBuyId) throws Exception {
+        return getJson("/api/group-buys/" + groupBuyId + "/detail");
+    }
+
+    protected static JsonNode orderOf(JsonNode detail, String bandName) {
+        for (JsonNode o : detail.get("orders")) {
+            if (o.get("bandName").asText().equals(bandName)) {
+                return o;
+            }
+        }
+        return null;
+    }
+
+    protected static LocalDateTime at(int hour, int minute) {
+        return LocalDateTime.of(2026, 12, 2, hour, minute);
     }
 }

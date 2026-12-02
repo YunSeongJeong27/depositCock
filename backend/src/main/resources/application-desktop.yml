@@ -1,0 +1,5 @@
+# 설치 앱으로 켰을 때 (-Ddepositcock.desktop=true → DepositcockApplication 이 이 프로필을 켠다).
+# app.data-dir·app.port 는 DepositcockApplication 이 시스템 속성으로 넣는다 (AppPaths)
+logging:
+  level:
+    root: INFO

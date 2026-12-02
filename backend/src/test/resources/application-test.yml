@@ -1,16 +1,12 @@
-# mvn test 용. H2 메모리 모드.
+# mvn test 용. H2 메모리 DB, 스케줄러 끔 (가져오기·보내기는 테스트가 직접 부른다)
 spring:
   datasource:
     url: jdbc:h2:mem:testdb;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
-    username: sa
-    password:
-  flyway:
-    locations: classpath:db/migration
+
+logging:
+  file:
+    name: ""
 
 app:
-  jwt-secret: test-secret-0123456789abcdef0123456789abcdef
-  data-key: test-data-key-0123456789abcdef0123456789abcdef
-  admin-email: admin@test.local
-  admin-password: admin1234
-  public-rate-limit-per-minute: 10000
-  sensitive-rate-limit-per-10-minutes: 10000
+  data-dir: ./target/test-data
+  scheduler-enabled: false

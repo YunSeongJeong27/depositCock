@@ -2,14 +2,15 @@ package com.depositcock.order;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
 import com.depositcock.common.BaseTimeEntity;
 import com.depositcock.customer.Customer;
 import com.depositcock.groupbuy.GroupBuy;
-import com.depositcock.groupbuy.PickupPoint;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -31,7 +32,8 @@ import lombok.Setter;
 import org.hibernate.annotations.DynamicUpdate;
 
 /**
- * 주문 1건. 입금·수령 상태는 주문 단위로 관리한다 (개발 전 인터뷰 결과 3번).
+ * 주문 1건 = 공구 하나에서 구매자 1명의 댓글 합계 (13-5-3). 입금·수령 상태는 주문 단위로 관리한다.
+ * manual: 판매자가 직접 고친 주문 (댓글이 바뀌어도 자동으로 바꾸지 않음)
  */
 @Entity
 @DynamicUpdate
@@ -39,6 +41,8 @@ import org.hibernate.annotations.DynamicUpdate;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class CustomerOrder extends BaseTimeEntity {
+
+    public static final int MAX_AMOUNT = 100_000_000;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -48,53 +52,24 @@ public class CustomerOrder extends BaseTimeEntity {
     @JoinColumn(name = "group_buy_id")
     private GroupBuy groupBuy;
 
-    /** 공구 안에서의 주문번호 (1, 2, 3 ...) */
     @Column(nullable = false)
     private int orderNo;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
-    private OrderSource source;
-
-    /** 주문한 고객 (휴대폰 번호·댓글 닉네임은 고객에 있음) */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "customer_id")
     private Customer customer;
 
     @Setter
-    private String depositorName;
-    @Setter
     private String nickname;
     @Setter
     private String unitAddress;
-
     @Setter
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
-    private ReceiveMethod receiveMethod;
-
+    private String depositorName;
     @Setter
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "pickup_point_id")
-    private PickupPoint pickupPoint;
-
-    @Setter
-    private String zipcode;
-    @Setter
-    private String address;
-    @Setter
-    private String addressDetail;
-
-    @Setter
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
-    private PaymentMethod paymentMethod;
+    private String memo;
 
     @Column(nullable = false)
     private int itemsAmount;
-
-    @Column(nullable = false)
-    private int shippingFee;
 
     @Column(nullable = false)
     private int expectedAmount;
@@ -103,7 +78,32 @@ public class CustomerOrder extends BaseTimeEntity {
     @Column(nullable = false)
     private OrderStatus status;
 
-    /** 판매자·고객이 주문 내용을 바꾼 기록 (오래된 순, 누가 바꿨는지는 changedBy) */
+    @Setter
+    @Column(nullable = false)
+    private boolean manual;
+
+    @Column(nullable = false)
+    private boolean pickedUp;
+    private LocalDateTime pickedUpAt;
+
+    @Column(nullable = false)
+    private boolean refundRequired;
+    private LocalDateTime refundedAt;
+
+    @Column(nullable = false)
+    private LocalDateTime orderedAt;
+
+    /** 금액이 마지막으로 정해진 시각 (그 댓글 시각, 판매자가 고쳤으면 고친 시각). 입금 대조 1시간 규칙 기준 */
+    private LocalDateTime amountSetAt;
+
+    @Column(nullable = false)
+    private LocalDateTime updatedAt;
+
+    private LocalDateTime cancelledAt;
+
+    @Enumerated(EnumType.STRING)
+    private ChangeActor cancelledBy;
+
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
     @OrderBy("id")
     private List<OrderChange> changes = new ArrayList<>();
@@ -113,118 +113,60 @@ public class CustomerOrder extends BaseTimeEntity {
     @OrderBy("id")
     private List<DepositConfirmation> confirmations = new ArrayList<>();
 
-    @Column(nullable = false)
-    private boolean onsitePaid;
-
-    @Column(nullable = false)
-    private boolean pickedUp;
-    private LocalDateTime pickedUpAt;
-
-    /** 입금 확정된 주문이 취소되면 true. 판매자가 "환불 완료"를 누르면 refundedAt 이 채워진다. */
-    @Column(nullable = false)
-    private boolean refundRequired;
-    private LocalDateTime refundedAt;
-
-    /**
-     * 고객의 환불 신청 (입금 후 취소, 2026-10-18). 판매자가 [주문 취소 후 환불 진행]하면 취소 + 환불 필요,
-     * [환불 신청 취소]면 refundRejectedAt (주문은 그대로)
-     */
-    private LocalDateTime refundRequestedAt;
-    private LocalDateTime refundRejectedAt;
-
-    /** 환불받을 계좌. 계좌번호(refundAccount)는 암호화된 값. 환불 완료·반려·환불 없는 취소 때 지운다 */
-    private String refundBank;
-    private String refundAccount;
-
-    /** 이 주문을 넣은 고객 기기의 쿠키 토큰. 그 기기에만 주문 내용·이전 입력값을 보여준다 (댓글 주문 등은 null) */
-    @Setter
-    private String deviceToken;
-
-    /** 내부용 랜덤 토큰 (고객에게 안내하지 않음) */
-    @Column(nullable = false, unique = true)
-    private String lookupToken;
-
-    @Column(nullable = false)
-    private LocalDateTime orderedAt;
-
-    /**
-     * 고객이 보낼 금액이 마지막으로 정해진 시각: 주문 시각, 그 뒤 고객·판매자가 바꿔 금액이 달라졌으면 그 시각.
-     * 입금 대조 1시간 규칙의 기준 (2026-10-27). 주소 변경·수령 체크처럼 금액과 상관없는 변경은 바꾸지 않는다
-     */
-    private LocalDateTime amountSetAt;
-
-    @Column(nullable = false)
-    private LocalDateTime updatedAt;
-
-    private LocalDateTime cancelledAt;
-
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id")
     private List<OrderItem> items = new ArrayList<>();
 
-    public CustomerOrder(GroupBuy groupBuy, int orderNo, OrderSource source, Customer customer, String lookupToken,
-                         LocalDateTime now) {
+    public CustomerOrder(GroupBuy groupBuy, int orderNo, Customer customer, LocalDateTime orderedAt, LocalDateTime now) {
         this.groupBuy = groupBuy;
         this.orderNo = orderNo;
-        this.source = source;
         this.customer = customer;
-        this.lookupToken = lookupToken;
         this.status = OrderStatus.ORDERED;
-        this.orderedAt = now;
-        this.amountSetAt = now;
+        this.orderedAt = orderedAt;
+        this.amountSetAt = orderedAt;
         this.updatedAt = now;
     }
 
-    public void markAmountSet(LocalDateTime now) {
-        this.amountSetAt = now;
+    /** 상품별 수량 (상품 id → 수량) */
+    public Map<Long, Integer> quantities() {
+        Map<Long, Integer> map = new LinkedHashMap<>();
+        items.forEach(i -> map.merge(i.getProduct().getId(), i.getQuantity(), Integer::sum));
+        return map;
     }
 
-    /** 금액이 정해진 시각 (예전 데이터라 비어 있으면 주문 시각) */
-    public LocalDateTime getAmountSetAt() {
-        return amountSetAt == null ? orderedAt : amountSetAt;
+    void addItem(OrderItem item) {
+        items.add(item);
     }
 
-    /** 주문 내용을 바꿨다는 기록을 남긴다 */
+    void removeItem(OrderItem item) {
+        items.remove(item);
+    }
+
+    void fillAmount(int itemsAmount) {
+        this.itemsAmount = itemsAmount;
+        this.expectedAmount = itemsAmount;
+    }
+
+    void markAmountSet(LocalDateTime at) {
+        this.amountSetAt = at;
+    }
+
+    void touch(LocalDateTime now) {
+        this.updatedAt = now;
+    }
+
+    /** 주문이 바뀐 기록을 남긴다 */
     public void recordChange(String summary, ChangeActor actor, LocalDateTime now) {
         changes.add(new OrderChange(this, summary, actor, now));
         this.updatedAt = now;
     }
 
-    /** 수량이 0 이 된 상품 줄은 지운다 (orphanRemoval) */
-    void removeItem(OrderItem item) {
-        items.remove(item);
-    }
-
-    public void addItem(OrderItem item) {
-        items.add(item);
-    }
-
-    public void fillAmounts(int itemsAmount, int shippingFee) {
-        this.itemsAmount = itemsAmount;
-        this.shippingFee = shippingFee;
-        this.expectedAmount = itemsAmount + shippingFee;
+    public LocalDateTime getAmountSetAt() {
+        return amountSetAt == null ? orderedAt : amountSetAt;
     }
 
     public boolean isActive() {
         return status == OrderStatus.ORDERED;
-    }
-
-    /**
-     * 고객이 이 주문을 수정할 수 있는지 ([주문 수정] 또는 같은 휴대폰 번호로 다시 주문, 2026-10-18).
-     * 주문 링크 주문이고, 취소·수령 전이고, 주문 확정 전 (2026-10-19 사용자 결정: 주문 확정 = 판매자가 대조해서 입금 확정한 상태.
-     * 고객의 "입금했어요"는 실제 입금 여부를 알 수 없으므로 판단에 쓰지 않음)
-     */
-    public boolean isReplaceableByCustomer() {
-        // 환불 신청 중인 주문은 판매자가 처리할 때까지 그대로 둔다 (같은 번호로 다시 주문하면 새 주문, 2026-10-19)
-        return isActive() && source == OrderSource.FORM && !isConfirmed() && !pickedUp && !isRefundPending();
-    }
-
-    /** 주문 확정 = 판매자가 입금 대조로(또는 수동으로) 입금 확정한 상태. 고객 수정·바로 취소는 확정 전에만 */
-    public boolean isConfirmed() {
-        return isPaid();
-    }
-
-    public boolean isPrepaid() {
-        return paymentMethod == PaymentMethod.PREPAID;
     }
 
     public DisplayStatus displayStatus() {
@@ -234,16 +176,18 @@ public class CustomerOrder extends BaseTimeEntity {
         if (pickedUp) {
             return DisplayStatus.PICKED_UP;
         }
-        if (paymentMethod == PaymentMethod.ONSITE) {
-            return DisplayStatus.RESERVED;
-        }
-        if (isPaid()) {
-            return DisplayStatus.PAID;
-        }
-        return DisplayStatus.AWAITING_DEPOSIT;
+        return isPaid() ? DisplayStatus.PAID : DisplayStatus.AWAITING_DEPOSIT;
     }
 
-    /** 입금 확정. 확정 기록을 새로 남기고 돌려준다 (depositRowId 는 수동 확정이면 null) */
+    /**
+     * 댓글로 자동으로 바꿔도 되는 주문인지 (13-5-3): 판매자가 고치지 않았고, 입금 확정 전, 수령 전,
+     * 판매자가 취소하지 않았음 (판매자가 취소한 주문은 댓글로 다시 살리지 않는다)
+     */
+    public boolean isAutoUpdatable() {
+        return !manual && !isPaid() && !pickedUp && cancelledBy != ChangeActor.SELLER && refundedAt == null;
+    }
+
+    /** 입금 확정. 확정 기록을 새로 남기고 돌려준다 (depositRowId 는 직접 확정이면 null) */
     public DepositConfirmation confirmPaid(String depositorName, int amount, Long depositRowId, LocalDateTime now) {
         if (isPaid()) {
             throw new IllegalStateException("이미 입금 확정된 주문입니다: " + id);
@@ -254,129 +198,68 @@ public class CustomerOrder extends BaseTimeEntity {
         return confirmation;
     }
 
-    /**
-     * 입금 확정 취소. 기록은 남기고 취소 시각만 채운다. 취소된 주문이면 "환불 필요"도 거둔다 (확정이 잘못이었으므로).
-     * 단, 고객 환불 신청을 받아 취소한 주문은 환불이 고객 신청에서 온 것이므로 "환불 필요"와 환불 계좌를 그대로 둔다 (2026-10-19).
-     * 환불 완료된 주문은 부르는 쪽에서 막는다 (처리가 끝난 주문)
-     */
-    public void cancelPaid(LocalDateTime now) {
-        if (status == OrderStatus.CANCELLED && !isCancelledByRefundRequest()) {
-            this.refundRequired = false;
-            clearRefundAccount();
-        }
-        activeConfirmation().ifPresent(c -> c.cancel(now));
-        this.updatedAt = now;
-    }
-
-    /** 살아 있는 입금 확정 (없으면 미입금) */
-    public Optional<DepositConfirmation> activeConfirmation() {
-        return confirmations.stream().filter(DepositConfirmation::isActive).findFirst();
-    }
-
-    /** 수령 체크. 현장결제 주문은 수령할 때 결제 완료로 처리한다. */
-    public void markPickedUp(boolean pickedUp, LocalDateTime now) {
-        this.pickedUp = pickedUp;
-        this.pickedUpAt = pickedUp ? now : null;
-        if (paymentMethod == PaymentMethod.ONSITE) {
-            this.onsitePaid = pickedUp;
-        }
-        this.updatedAt = now;
-    }
-
-    public void cancel(LocalDateTime now) {
-        this.status = OrderStatus.CANCELLED;
-        this.cancelledAt = now;
-        this.updatedAt = now;
-        if (isPaid()) {
-            this.refundRequired = true;
-        }
-        if (!refundRequired) {
-            clearRefundAccount(); // 환불하지 않으면 계좌가 필요 없다
-        }
-    }
-
-    /** 판매자가 환불 신청을 받아들임: 취소 + 환불 필요 (주문 확정 전이라도 고객이 입금했다며 환불을 신청한 것이므로) */
-    public void cancelForRefund(LocalDateTime now) {
-        this.refundRequired = true;
-        cancel(now);
-    }
-
-    public void markRefunded(LocalDateTime now) {
-        this.refundedAt = now;
-        this.updatedAt = now;
-        clearRefundAccount();
-    }
-
-    /**
-     * 고객의 환불 신청 (입금한 고객이 취소하려는 경우. 주문 확정 전후 언제든).
-     *
-     * @param encryptedAccount 암호화한 계좌번호
-     */
-    public void requestRefund(String bank, String encryptedAccount, LocalDateTime now) {
-        this.refundRequestedAt = now;
-        this.refundRejectedAt = null;
-        this.refundBank = bank;
-        this.refundAccount = encryptedAccount;
-        this.updatedAt = now;
-    }
-
-    /** 판매자가 환불 신청을 받아들이지 않음 (주문은 그대로). 계좌는 지운다 */
-    public void rejectRefund(LocalDateTime now) {
-        this.refundRejectedAt = now;
-        clearRefundAccount();
-        this.updatedAt = now;
-    }
-
-    /** 고객 환불 신청을 판매자가 받아들여 취소된 주문인지 */
-    public boolean isCancelledByRefundRequest() {
-        return status == OrderStatus.CANCELLED && refundRequestedAt != null && refundRejectedAt == null;
-    }
-
-    /**
-     * 처리가 끝난 주문 (2026-10-19 사용자 결정: 판매자 주문 목록에서 "완료"로 따로 모음, 지울 수 있음).
-     * - 취소됐고 환불이 필요 없거나 환불 완료됨 (취소 + 환불 필요는 아직 송금할 일이 남아 있으므로 아님)
-     * - 수령 완료이고 돈도 받음 (입금 확정 또는 현장결제 완료). 수령했지만 입금 확인이 안 된 선입금 주문은 받을 돈이 남아 있으므로 아님
-     */
-    public boolean isFinished() {
-        if (status == OrderStatus.CANCELLED) {
-            return !refundRequired || refundedAt != null;
-        }
-        return pickedUp && (isPaid() || onsitePaid);
-    }
-
-    /**
-     * 바로 취소된 주문에 들어온 입금을 판매자가 입금 대조에서 확인함 → 입금 확정 + 환불 필요 (2026-10-19).
-     * 고객이 입금하고 [바로 취소]한 경우. 환불 계좌는 없으므로 판매자가 고객에게 연락해 돌려보낸다
-     */
+    /** 취소된 주문에 들어온 입금을 판매자가 확정함 → 입금 확정 + 환불 필요 (v1 2026-10-19) */
     public DepositConfirmation confirmPaidAfterCancel(String depositorName, int amount, Long depositRowId, LocalDateTime now) {
         DepositConfirmation confirmation = confirmPaid(depositorName, amount, depositRowId, now);
         this.refundRequired = true;
         return confirmation;
     }
 
-    /** 판매자 확인을 기다리는 환불 신청이 있는지 */
-    public boolean isRefundPending() {
-        return isActive() && refundRequestedAt != null && refundRejectedAt == null;
+    /** 입금 확정 취소. 기록은 남기고 취소 시각만 채운다. 취소된 주문이면 "환불 필요"도 거둔다 (확정이 잘못이었으므로) */
+    public void cancelPaid(LocalDateTime now) {
+        if (status == OrderStatus.CANCELLED) {
+            this.refundRequired = false;
+        }
+        activeConfirmation().ifPresent(c -> c.cancel(now));
+        this.updatedAt = now;
     }
 
-    /**
-     * 고객이 환불 신청을 할 수 있는지: 주문 링크의 선입금 주문, 취소·수령 전, 아직 신청한 적 없음 (반려된 뒤 다시 신청은 안 받음).
-     * 마감 뒤에도 된다 (판매자가 확인하므로, 2026-10-18)
-     */
-    public boolean canRequestRefund() {
-        return isActive() && source == OrderSource.FORM && isPrepaid() && !pickedUp && refundRequestedAt == null;
+    public Optional<DepositConfirmation> activeConfirmation() {
+        return confirmations.stream().filter(DepositConfirmation::isActive).findFirst();
     }
 
-    private void clearRefundAccount() {
-        this.refundBank = null;
-        this.refundAccount = null;
+    public void markPickedUp(boolean pickedUp, LocalDateTime now) {
+        this.pickedUp = pickedUp;
+        this.pickedUpAt = pickedUp ? now : null;
+        this.updatedAt = now;
+    }
+
+    public void cancel(ChangeActor by, LocalDateTime now) {
+        this.status = OrderStatus.CANCELLED;
+        this.cancelledAt = now;
+        this.cancelledBy = by;
+        this.updatedAt = now;
+        if (isPaid()) {
+            this.refundRequired = true;
+        }
+    }
+
+    /** 다시 살림 (댓글로 다시 주문, 또는 판매자가 [댓글대로 맞추기]) */
+    public void reactivate(LocalDateTime now) {
+        this.status = OrderStatus.ORDERED;
+        this.cancelledAt = null;
+        this.cancelledBy = null;
+        this.updatedAt = now;
+    }
+
+    public void markRefunded(LocalDateTime now) {
+        this.refundedAt = now;
+        this.updatedAt = now;
+    }
+
+    /** 처리가 끝난 주문: 취소 + (환불 필요 없음 또는 환불 완료), 또는 수령 + 입금 확인 */
+    public boolean isFinished() {
+        if (status == OrderStatus.CANCELLED) {
+            return !refundRequired || refundedAt != null;
+        }
+        return pickedUp && isPaid();
     }
 
     public int totalQuantity() {
         return items.stream().mapToInt(OrderItem::getQuantity).sum();
     }
 
-    /** 상품·수량 한 줄: "파프리카 2개, 차돌 1개" (입금 확인 문구·알림 메일이 같이 씀) */
+    /** 상품·수량 한 줄: "양념게장 1.5KG 2개, 간장게장 1.5KG 1개" (확인 댓글 {주문내용}) */
     public String itemsText() {
         return items.stream().map(i -> i.getProductNameSnapshot() + " " + i.getQuantity() + "개")
                 .collect(Collectors.joining(", "));
@@ -384,11 +267,6 @@ public class CustomerOrder extends BaseTimeEntity {
 
     public Long getCustomerId() {
         return customer.getId();
-    }
-
-    /** 주문한 고객의 휴대폰 번호 (댓글 주문은 null) */
-    public String getPhone() {
-        return customer.getPhone();
     }
 
     public boolean isPaid() {

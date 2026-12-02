@@ -12,29 +12,15 @@
 
     <groupId>com.depositcock</groupId>
     <artifactId>depositcock</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>2.0.0</version>
     <name>depositcock</name>
-    <description>입금콕 - 공구 주문 정리 + 입금 대조 + 픽업 체크</description>
+    <description>입금콕 v2 - 밴드 댓글 주문 비서 (판매자 PC 설치형)</description>
 
     <properties>
         <java.version>21</java.version>
         <pdfbox.version>3.0.5</pdfbox.version>
         <poi.version>5.4.1</poi.version>
-        <!-- Spring AI 1.1.x 가 Spring Boot 3.5 대상 (2.x 는 Boot 4 대상이라 못 씀) -->
-        <spring-ai.version>1.1.8</spring-ai.version>
     </properties>
-
-    <dependencyManagement>
-        <dependencies>
-            <dependency>
-                <groupId>org.springframework.ai</groupId>
-                <artifactId>spring-ai-bom</artifactId>
-                <version>${spring-ai.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-        </dependencies>
-    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -49,37 +35,17 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
-        <!-- 재고 알림 메일 (SMTP, 설정이 없으면 보내지 않음) -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-mail</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-security</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
-        </dependency>
         <dependency>
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-core</artifactId>
         </dependency>
-        <dependency>
-            <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-database-postgresql</artifactId>
-        </dependency>
+        <!-- 판매자 PC 안의 파일 DB (v2: 판매자 한 명, 서버 DB 없음) -->
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
             <scope>runtime</scope>
         </dependency>
-        <dependency>
-            <groupId>org.postgresql</groupId>
-            <artifactId>postgresql</artifactId>
-            <scope>runtime</scope>
-        </dependency>
+        <!-- 주문 정리표 엑셀 쓰기, 거래내역 엑셀 읽기 -->
         <dependency>
             <groupId>org.apache.poi</groupId>
             <artifactId>poi-ooxml</artifactId>
@@ -92,19 +58,6 @@
             <version>${pdfbox.version}</version>
         </dependency>
 
-        <!--
-            비전 AI(스크린샷 글자 읽기): Spring AI (VisionExtractor 구현체 중 하나).
-            starter(자동 설정) 대신 모듈을 직접 써서, API 키가 없을 때는 빈을 아예 만들지 않는다.
-        -->
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-anthropic</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-client-chat</artifactId>
-        </dependency>
-
         <!-- getter·setter·생성자 같은 반복 코드를 컴파일할 때 만들어 준다 (2026-10-20 사용자 결정) -->
         <dependency>
             <groupId>org.projectlombok</groupId>
@@ -114,11 +67,6 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.security</groupId>
-            <artifactId>spring-security-test</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

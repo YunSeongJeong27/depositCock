@@ -37,8 +37,8 @@ public final class DepositDtos {
                                 int usedCount) {
     }
 
-    /** groupBuyId·groupBuyTitle: 같은 입금 계좌를 쓰는 다른 공구의 주문일 수 있어서 (2026-10-27) */
-    public record OrderBrief(Long orderId, int orderNo, String depositorName, String nickname, String phoneLast4,
+    /** bandName: 밴드 이름 그대로. groupBuyId·groupBuyTitle: 같은 입금 계좌를 쓰는 다른 공구의 주문일 수 있어서 (2026-10-27) */
+    public record OrderBrief(Long orderId, int orderNo, String depositorName, String nickname, String bandName,
                              int expectedAmount, LocalDateTime orderedAt, Long groupBuyId, String groupBuyTitle) {
     }
 
@@ -158,14 +158,5 @@ public final class DepositDtos {
 
     /** 입금 대조 은행 설정 화면 한 번에: 은행별 헤더(컬럼)명 + 입금자 별칭 */
     public record BankSettingsResponse(List<BankHeaderView> banks, List<AliasResponse> aliases) {
-    }
-
-    /** 입금 확인 문구 (밴드·카톡에 붙여넣기용) + 닉네임 목록 */
-    public record AnnouncementResponse(String text, List<AnnouncementLine> lines) {
-    }
-
-    @Builder
-    public record AnnouncementLine(Long orderId, int orderNo, String displayName, String nickname, String depositorName,
-                                   String itemsText, LocalDateTime paidAt, boolean pickedUp) {
     }
 }

@@ -21,7 +21,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /**
- * 오류 응답은 전부 ProblemDetail 형식 (404 / 400 / 409 / 외부 API 502 / 그 외 500).
+ * 오류 응답은 전부 ProblemDetail 형식 (404 / 400 / 409 / 밴드 API 502 / 그 외 500).
  * detail = 화면에 보여줄 문구, code = ErrorCode 이름 (2026-10-20). 프론트는 detail 을 그대로 보여준다.
  * Spring MVC 기본 예외(잘못된 JSON, 지원 안 하는 메서드, 없는 경로 등)는 ResponseEntityExceptionHandler 가 처리하고,
  * 예상 못 한 오류는 내부 메시지를 숨기고 로그에만 남긴다.
@@ -43,12 +43,6 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ProblemDetail handleApi(ApiException e) {
-        return problem(e.getCode(), e.getMessage());
-    }
-
-    @ExceptionHandler(ExternalApiException.class)
-    public ProblemDetail handleExternal(ExternalApiException e) {
-        log.warn("외부 API 오류: {}", e.getMessage(), e);
         return problem(e.getCode(), e.getMessage());
     }
 

@@ -7,19 +7,14 @@ import java.util.Comparator;
 import java.util.List;
 
 import com.depositcock.common.BaseTimeEntity;
-import com.depositcock.common.Notice;
-import com.depositcock.seller.Seller;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
@@ -28,6 +23,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.DynamicUpdate;
 
+/** 공구 = 판매자가 밴드에 올린 공구 글 하나 (band_key + post_key) */
 @Entity
 @DynamicUpdate
 @Table(name = "group_buy")
@@ -39,19 +35,30 @@ public class GroupBuy extends BaseTimeEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "seller_id")
-    private Seller seller;
-
     @Setter
     @Column(nullable = false)
     private String title;
 
-    @Setter
-    private String description;
+    @Column(nullable = false)
+    private String bandKey;
 
-    @Column(nullable = false, unique = true)
-    private String publicToken;
+    @Setter
+    private String bandName;
+
+    @Column(nullable = false)
+    private String postKey;
+
+    @Setter
+    private String postSummary;
+
+    @Setter
+    private LocalDateTime postCreatedAt;
+
+    /** 이 밴드에서 판매자 본인 (사용자 정보 조회 band_key 넣어서, 8-7). 판매자 댓글을 집계에서 뺀다 */
+    @Setter
+    private String sellerUserKey;
+    @Setter
+    private String sellerName;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -60,6 +67,11 @@ public class GroupBuy extends BaseTimeEntity {
     @Setter
     private LocalDateTime closeAt;
 
+    /** "1번 2개"처럼 상품 번호로 인식할지 (13-5-1) */
+    @Setter
+    @Column(nullable = false)
+    private boolean numberKeywords;
+
     @Setter
     private String bankName;
     @Setter
@@ -67,69 +79,18 @@ public class GroupBuy extends BaseTimeEntity {
     @Setter
     private String accountHolder;
 
-    /** 픽업을 고객에게 보일지 */
-    @Setter
-    @Column(nullable = false)
-    private boolean pickupEnabled;
-
-    /** 픽업 + 선입금 허용 */
-    @Setter
-    @Column(nullable = false)
-    private boolean pickupPrepayEnabled;
-
-    /** 픽업 + 현장결제(픽업 예약) 허용. 픽업의 기본값 (개발 전 인터뷰 결과 1번) */
-    @Setter
-    @Column(nullable = false)
-    private boolean pickupOnsiteEnabled;
-
-    /** 배송을 고객에게 보일지. 배송은 선입금만 (개발 전 인터뷰 결과 1번) */
-    @Setter
-    @Column(nullable = false)
-    private boolean deliveryEnabled;
-
-    @Setter
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
-    private ShippingFeeType shippingFeeType;
-
-    @Setter
-    @Column(nullable = false)
-    private int shippingFee;
-
-    /** 주문 받는 방법 (링크만이면 닉네임 선택, 링크 + 댓글이면 닉네임 필수) */
-    @Setter
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
-    private OrderChannel orderChannel;
-
-    @Setter
-    @Column(nullable = false)
-    private boolean unitAddressFieldEnabled;
-
-    @Setter
-    private String kakaoInquiryUrl;
-
-    /** 2단계 댓글 집계에서 제외할 관리자 닉네임 (쉼표 구분) */
+    /** 집계에서 뺄 관리자 닉네임 (쉼표 구분) */
     @Setter
     private String adminNames;
 
-    /** 주문 잠시 멈춤: 고객의 새 주문·수정·취소·환불 신청을 막는다 (내 주문 보기는 됨, 2026-10-18) */
-    @Setter
-    @Column(nullable = false)
-    private boolean paused;
-
-    /** 멈춤 중 고객 화면 문구 (비우면 기본 문구) */
-    @Setter
-    private String pauseMessage;
-
-    /** 멈춤 중 고객 화면에 보여줄 링크 (밴드 글 등, 선택) */
-    @Setter
-    private String pauseLinkUrl;
-
-    /** 마지막으로 준 주문번호. 판매자가 주문을 지워도 번호를 다시 쓰지 않게 (2026-10-19) */
     @Column(nullable = false)
     @Getter(AccessLevel.NONE)
     private int lastOrderNo;
+
+    private LocalDateTime lastSyncedAt;
+    private LocalDateTime lastSyncTriedAt;
+    private String syncError;
+    private LocalDateTime commentsPurgedAt;
 
     @Column(nullable = false)
     private LocalDateTime createdAt;
@@ -141,16 +102,11 @@ public class GroupBuy extends BaseTimeEntity {
     @OneToMany(mappedBy = "groupBuy", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<Product> products = new ArrayList<>();
 
-    @OneToMany(mappedBy = "groupBuy", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<PickupPoint> pickupPoints = new ArrayList<>();
-
-    public GroupBuy(Seller seller, String publicToken, LocalDateTime now) {
-        this.seller = seller;
-        this.publicToken = publicToken;
-        this.status = GroupBuyStatus.DRAFT;
-        this.pickupEnabled = true;
-        this.pickupOnsiteEnabled = true;
-        this.shippingFeeType = ShippingFeeType.NONE;
+    public GroupBuy(String bandKey, String postKey, LocalDateTime now) {
+        this.bandKey = bandKey;
+        this.postKey = postKey;
+        this.status = GroupBuyStatus.OPEN;
+        this.numberKeywords = true;
         this.createdAt = now;
         this.updatedAt = now;
     }
@@ -160,34 +116,38 @@ public class GroupBuy extends BaseTimeEntity {
         this.updatedAt = now;
     }
 
-    /**
-     * 다음 주문번호. 공구를 잠근 상태에서 부른다.
-     *
-     * @param maxExisting 지금 남아 있는 주문 중 가장 큰 번호 (이 칸이 생기기 전에 들어간 주문 대비)
-     */
-    public int nextOrderNo(int maxExisting) {
-        this.lastOrderNo = Math.max(lastOrderNo, maxExisting) + 1;
-        return lastOrderNo;
+    /** 다음 주문번호. 공구를 잠근 상태에서 부른다 */
+    public int nextOrderNo() {
+        return ++lastOrderNo;
     }
 
-    /** 고객 화면에 보일 문구 */
-    public String effectivePauseMessage() {
-        return pauseMessage == null ? Notice.PAUSE_DEFAULT.text() : pauseMessage;
+    public boolean isOpen() {
+        return status == GroupBuyStatus.OPEN;
     }
 
-    /** 화면에 보일 상태 이름 */
-    public String statusLabel(LocalDateTime now) {
-        return status == GroupBuyStatus.OPEN && !isAcceptingOrders(now) ? GroupBuyStatus.CLOSE_AT_PASSED_LABEL : status.getLabel();
+    /** 자동 가져오기 대상인지: 열려 있고 댓글 원문을 지우지 않음 */
+    public boolean isSyncable() {
+        return isOpen() && commentsPurgedAt == null;
     }
 
-    /** 고객이 지금 주문·취소할 수 있는지 (OPEN 이고 마감 시각 전) */
-    public boolean isAcceptingOrders(LocalDateTime now) {
-        return status == GroupBuyStatus.OPEN && (closeAt == null || now.isBefore(closeAt));
+    public void syncSucceeded(LocalDateTime now) {
+        this.lastSyncedAt = now;
+        this.lastSyncTriedAt = now;
+        this.syncError = null;
     }
 
-    /** 선입금 주문이 생길 수 있는 설정인지 (배송, 또는 픽업 선입금) */
-    public boolean usesPrepay() {
-        return deliveryEnabled || (pickupEnabled && pickupPrepayEnabled);
+    public void syncFailed(String message, LocalDateTime now) {
+        this.lastSyncTriedAt = now;
+        this.syncError = message == null ? null : (message.length() > 1000 ? message.substring(0, 1000) : message);
+    }
+
+    public void markSyncTried(LocalDateTime now) {
+        this.lastSyncTriedAt = now;
+    }
+
+    public void markCommentsPurged(LocalDateTime now) {
+        this.commentsPurgedAt = now;
+        this.updatedAt = now;
     }
 
     public List<String> adminNameList() {
@@ -202,17 +162,9 @@ public class GroupBuy extends BaseTimeEntity {
                 Comparator.nullsLast(Comparator.naturalOrder()))).toList();
     }
 
-    public List<PickupPoint> sortedPickupPoints() {
-        return pickupPoints.stream().sorted(Comparator.comparingInt(PickupPoint::getSortOrder).thenComparing(
-                PickupPoint::getId, Comparator.nullsLast(Comparator.naturalOrder()))).toList();
-    }
-
-    /** 고객 주문서의 닉네임 필수 여부 (칸은 항상 보이고, 링크만 쓰는 공구에서는 선택) */
-    public boolean isNicknameRequired() {
-        return orderChannel == OrderChannel.LINK_AND_COMMENT;
-    }
-
-    public boolean isCommentOrdersEnabled() {
-        return orderChannel == OrderChannel.LINK_AND_COMMENT;
+    /** 확인 댓글 {계좌} 자리: "토스뱅크 1000-0000-0000 홍길동" (없으면 빈칸) */
+    public String accountText() {
+        return String.join(" ", java.util.stream.Stream.of(bankName, accountNumber, accountHolder)
+                .filter(v -> v != null && !v.isBlank()).toList());
     }
 }

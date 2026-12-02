@@ -13,7 +13,6 @@ import com.depositcock.deposit.DepositDtos.PreviewResponse;
 import com.depositcock.deposit.DepositDtos.UploadResponse;
 import com.depositcock.deposit.DepositDtos.UploadSummary;
 import com.depositcock.order.OrderDtos.ManualPaidRequest;
-import com.depositcock.security.CurrentSeller;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -31,15 +30,15 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiredArgsConstructor
 public class DepositController {
 
-    private static final String BASE = "/api/seller/group-buys/{groupBuyId}/deposits";
+    private static final String BASE = "/api/group-buys/{groupBuyId}/deposits";
 
     private final DepositService service;
     private final BankHeaders bankHeaders;
 
     /** 입금 대조 은행 설정 화면 한 번에: 은행별 헤더(컬럼)명 + 입금자 별칭 (2026-10-27) */
-    @GetMapping("/api/seller/bank-settings")
+    @GetMapping("/api/bank-settings")
     public BankSettingsResponse bankSettings() {
-        return service.bankSettings(CurrentSeller.id());
+        return service.bankSettings();
     }
 
     /**
@@ -52,7 +51,7 @@ public class DepositController {
                                    @RequestParam(required = false) String bankName,
                                    @RequestParam(required = false) StatementType fileType,
                                    @RequestParam(required = false) String password) {
-        return service.preview(CurrentSeller.id(), groupBuyId, file, bankName, fileType, password);
+        return service.preview(groupBuyId, file, bankName, fileType, password);
     }
 
     @PostMapping(BASE + "/uploads")
@@ -60,70 +59,70 @@ public class DepositController {
                                  @RequestParam(required = false) String bankName,
                                  @RequestParam(required = false) StatementType fileType,
                                  @RequestParam(required = false) String password) {
-        return service.upload(CurrentSeller.id(), groupBuyId, file, bankName, fileType, password);
+        return service.upload(groupBuyId, file, bankName, fileType, password);
     }
 
     @GetMapping(BASE + "/uploads")
     public List<UploadSummary> uploads(@PathVariable Long groupBuyId) {
-        return service.uploads(CurrentSeller.id(), groupBuyId);
+        return service.uploads(groupBuyId);
     }
 
     @DeleteMapping(BASE + "/uploads/{uploadId}")
     public void deleteUpload(@PathVariable Long groupBuyId, @PathVariable Long uploadId) {
-        service.deleteUpload(CurrentSeller.id(), groupBuyId, uploadId);
+        service.deleteUpload(groupBuyId, uploadId);
     }
 
     @GetMapping(BASE + "/match")
     public MatchResponse match(@PathVariable Long groupBuyId) {
-        return service.match(CurrentSeller.id(), groupBuyId);
+        return service.match(groupBuyId);
     }
 
     @PostMapping(BASE + "/confirm")
     public ConfirmResponse confirm(@PathVariable Long groupBuyId, @Valid @RequestBody ConfirmRequest request) {
-        return service.confirm(CurrentSeller.id(), groupBuyId, request.items());
+        return service.confirm(groupBuyId, request.items());
     }
 
     /** "이미 처리 완료된 입금"으로 옮기기 / 되돌리기 (2026-10-26) */
     @PostMapping(BASE + "/rows/{rowId}/handled")
     public void markHandled(@PathVariable Long groupBuyId, @PathVariable Long rowId) {
-        service.markHandled(CurrentSeller.id(), groupBuyId, rowId, true);
+        service.markHandled(groupBuyId, rowId, true);
     }
 
     @DeleteMapping(BASE + "/rows/{rowId}/handled")
     public void unmarkHandled(@PathVariable Long groupBuyId, @PathVariable Long rowId) {
-        service.markHandled(CurrentSeller.id(), groupBuyId, rowId, false);
+        service.markHandled(groupBuyId, rowId, false);
     }
 
-    @PostMapping("/api/seller/group-buys/{groupBuyId}/orders/{orderId}/unconfirm-paid")
+    @PostMapping("/api/group-buys/{groupBuyId}/orders/{orderId}/unconfirm-paid")
     public void unconfirm(@PathVariable Long groupBuyId, @PathVariable Long orderId) {
-        service.unconfirm(CurrentSeller.id(), groupBuyId, orderId);
+        service.unconfirm(groupBuyId, orderId);
     }
 
-    @PostMapping("/api/seller/group-buys/{groupBuyId}/orders/{orderId}/manual-paid")
+    @PostMapping("/api/group-buys/{groupBuyId}/orders/{orderId}/manual-paid")
     public void manualPaid(@PathVariable Long groupBuyId, @PathVariable Long orderId,
                            @Valid @RequestBody ManualPaidRequest request) {
-        service.manualConfirm(CurrentSeller.id(), groupBuyId, orderId, request.depositorName(), request.amount());
+        service.manualConfirm(groupBuyId, orderId, request.depositorName(), request.amount());
     }
 
     /** 은행·파일 종류별 헤더(컬럼)명 저장: 운영자 값이 있으면 판매자 값으로 바꾸고, 없으면 추가 (2026-10-27) */
-    @PutMapping("/api/seller/bank-headers")
+    @PutMapping("/api/bank-headers")
     public BankHeaderView saveBankHeader(@Valid @RequestBody BankHeaderRequest request) {
-        return bankHeaders.save(CurrentSeller.id(), request);
+        return bankHeaders.save(request);
     }
 
     /** 판매자 값 지우기: 운영자 값이 있으면 원래 값으로, 판매자가 추가한 값은 목록에서 빠짐 */
-    @DeleteMapping("/api/seller/bank-headers")
+    @DeleteMapping("/api/bank-headers")
     public void deleteBankHeader(@RequestParam String bankName, @RequestParam StatementType fileType) {
-        bankHeaders.delete(CurrentSeller.id(), bankName, fileType);
+        bankHeaders.delete(bankName, fileType);
     }
 
-    @GetMapping("/api/seller/aliases")
+    @GetMapping("/api/aliases")
     public List<AliasResponse> aliases() {
-        return service.aliases(CurrentSeller.id());
+        return service.aliases();
     }
 
-    @DeleteMapping("/api/seller/aliases/{aliasId}")
+    @DeleteMapping("/api/aliases/{aliasId}")
     public void deleteAlias(@PathVariable Long aliasId) {
-        service.deleteAlias(CurrentSeller.id(), aliasId);
+        service.deleteAlias(aliasId);
     }
 }

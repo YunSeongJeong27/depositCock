@@ -44,11 +44,9 @@ import com.depositcock.groupbuy.GroupBuy;
 import com.depositcock.groupbuy.GroupBuyService;
 import com.depositcock.order.CustomerOrder;
 import com.depositcock.order.CustomerOrderRepository;
-import com.depositcock.seller.FeatureAccess;
 import com.depositcock.order.DepositConfirmation;
 import com.depositcock.order.DepositConfirmationRepository;
-import com.depositcock.order.OrderSource;
-import com.depositcock.common.PhoneNumbers;
+import com.depositcock.reply.ReplyDrafts;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -73,7 +71,7 @@ public class DepositService {
     private final BankHeaders bankHeaders;
     private final DepositPools pools;
     private final BankStatementReader reader;
-    private final FeatureAccess featureAccess;
+    private final ReplyDrafts replyDrafts;
     private final Clock clock;
 
     // ---------- 업로드 ----------
@@ -85,27 +83,17 @@ public class DepositService {
     private record Read(BankHeaderView bank, ParsedStatement parsed) {
     }
 
-    private Read read(Long sellerId, GroupBuy groupBuy, MultipartFile file, String bankName, StatementType fileType,
-                      String password) {
+    private Read read(GroupBuy groupBuy, MultipartFile file, String bankName, StatementType fileType, String password) {
         byte[] content = bytes(file);
         StatementType type = fileType != null ? fileType : StatementType.of(file.getOriginalFilename(), content);
-        String name = bankName == null || bankName.isBlank() ? bankHeaders.bankFor(sellerId, groupBuy.getBankName()) : bankName.trim();
-        if (!bankHeaders.bankNames(sellerId).contains(name)) {
+        String name = bankName == null || bankName.isBlank() ? bankHeaders.bankFor(groupBuy.getBankName()) : bankName.trim();
+        if (!bankHeaders.bankNames().contains(name)) {
             throw new ApiException(ErrorCode.BANK_HEADER_NOT_FOUND);
         }
-        BankHeaderView bank = bankHeaders.find(sellerId, name, type)
+        BankHeaderView bank = bankHeaders.find(name, type)
                 .orElseThrow(() -> new ApiException(ErrorCode.STATEMENT_BANK_TYPE_MISSING, name, type.getLabel()));
-        ParsedStatement parsed;
-        try {
-            parsed = reader.read(file.getOriginalFilename(), content, bank.values().toMapping(),
-                    bank.values().accountLabel(), password);
-        } catch (ApiException e) {
-            // 관리자가 화면 캡처로 올리기를 꺼 뒀으면 캡처를 권하지 않는 안내로 (2026-11-09)
-            if (e.getCode() == ErrorCode.STATEMENT_PDF_NO_TEXT && !featureAccess.depositCaptureOpen()) {
-                throw new ApiException(ErrorCode.STATEMENT_PDF_NO_TEXT_FILE_ONLY);
-            }
-            throw e;
-        }
+        ParsedStatement parsed = reader.read(file.getOriginalFilename(), content, bank.values().toMapping(),
+                bank.values().accountLabel(), password);
         if (!parsed.ok()) {
             // 은행 헤더 설정과 파일이 안 맞으면 대조를 멈춘다 (2026-10-27 사용자 결정)
             throw new ApiException(ErrorCode.STATEMENT_HEADER_MISMATCH, name + " " + type.getLabel(),
@@ -129,20 +117,20 @@ public class DepositService {
     }
 
     /** password: 암호 걸린 PDF·엑셀의 비밀번호. 파일을 여는 데만 쓰고 저장·기록하지 않는다 (2026-10-27) */
-    public PreviewResponse preview(Long sellerId, Long groupBuyId, MultipartFile file, String bankName, StatementType fileType,
+    public PreviewResponse preview(Long groupBuyId, MultipartFile file, String bankName, StatementType fileType,
                                    String password) {
-        GroupBuy groupBuy = groupBuyService.getOwned(sellerId, groupBuyId);
-        Read read = read(sellerId, groupBuy, file, bankName, fileType, password);
+        GroupBuy groupBuy = groupBuyService.get(groupBuyId);
+        Read read = read(groupBuy, file, bankName, fileType, password);
         int duplicates = countDuplicates(pools.of(groupBuy), read.parsed().deposits());
         return new PreviewResponse(trim(read.parsed()), duplicates, read.bank().bankName(), read.bank().fileType(),
                 accountCheck(read.bank(), read.parsed(), groupBuy));
     }
 
     @Transactional
-    public UploadResponse upload(Long sellerId, Long groupBuyId, MultipartFile file, String bankName, StatementType fileType,
+    public UploadResponse upload(Long groupBuyId, MultipartFile file, String bankName, StatementType fileType,
                                  String password) {
-        GroupBuy groupBuy = groupBuyService.getOwned(sellerId, groupBuyId);
-        Read read = read(sellerId, groupBuy, file, bankName, fileType, password);
+        GroupBuy groupBuy = groupBuyService.get(groupBuyId);
+        Read read = read(groupBuy, file, bankName, fileType, password);
         String fileName = file.getOriginalFilename();
         String lower = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
         DepositSource source = lower.endsWith(".csv") ? DepositSource.CSV : lower.endsWith(".pdf") ? DepositSource.PDF : DepositSource.EXCEL;
@@ -183,7 +171,7 @@ public class DepositService {
         if (fresh.isEmpty()) {
             return new SaveResult(null, 0, duplicates);
         }
-        DepositUpload upload = uploadRepository.save(new DepositUpload(pool.sellerId(), pool.accountKey(), source, fileName,
+        DepositUpload upload = uploadRepository.save(new DepositUpload(pool.accountKey(), source, fileName,
                 LocalDateTime.now(clock)));
         for (DepositLine line : fresh) {
             rowRepository.save(new DepositRow(upload.getId(), line.rowNo(), line.name(), line.amount(), line.dateText(),
@@ -194,7 +182,7 @@ public class DepositService {
 
     private Map<String, Integer> existingCounts(DepositPools.Pool pool) {
         Map<String, Integer> counts = new HashMap<>();
-        rowRepository.findByPool(pool.sellerId(), pool.accountKey()).forEach(r -> counts.merge(r.dedupeKey(), 1, Integer::sum));
+        rowRepository.findByPool(pool.accountKey()).forEach(r -> counts.merge(r.dedupeKey(), 1, Integer::sum));
         return counts;
     }
 
@@ -208,9 +196,9 @@ public class DepositService {
         return true;
     }
 
-    public List<UploadSummary> uploads(Long sellerId, Long groupBuyId) {
-        DepositPools.Pool pool = pools.of(groupBuyService.getOwned(sellerId, groupBuyId));
-        return uploadSummaries(pool, rowRepository.findByPool(pool.sellerId(), pool.accountKey()), usedRowIds(pool));
+    public List<UploadSummary> uploads(Long groupBuyId) {
+        DepositPools.Pool pool = pools.of(groupBuyService.get(groupBuyId));
+        return uploadSummaries(pool, rowRepository.findByPool(pool.accountKey()), usedRowIds(pool));
     }
 
     /**
@@ -219,7 +207,7 @@ public class DepositService {
      */
     private List<UploadSummary> uploadSummaries(DepositPools.Pool pool, List<DepositRow> rows, Set<Long> usedRows) {
         Map<Long, List<DepositRow>> rowsByUpload = rows.stream().collect(Collectors.groupingBy(DepositRow::getUploadId));
-        return uploadRepository.findBySellerIdAndAccountKeyOrderByIdDesc(pool.sellerId(), pool.accountKey()).stream().map(u -> {
+        return uploadRepository.findByAccountKeyOrderByIdDesc(pool.accountKey()).stream().map(u -> {
             List<DepositRow> uploadRows = rowsByUpload.getOrDefault(u.getId(), List.of());
             int used = (int) uploadRows.stream().filter(r -> usedRows.contains(r.getId())).count();
             return new UploadSummary(u.getId(), u.getSource(), u.getFileName(), u.getUploadedAt(), uploadRows.size(), used);
@@ -227,9 +215,9 @@ public class DepositService {
     }
 
     @Transactional
-    public void deleteUpload(Long sellerId, Long groupBuyId, Long uploadId) {
-        DepositPools.Pool pool = lockPool(groupBuyService.getOwned(sellerId, groupBuyId));
-        DepositUpload upload = uploadRepository.findByIdAndSellerIdAndAccountKey(uploadId, pool.sellerId(), pool.accountKey())
+    public void deleteUpload(Long groupBuyId, Long uploadId) {
+        DepositPools.Pool pool = lockPool(groupBuyService.get(groupBuyId));
+        DepositUpload upload = uploadRepository.findByIdAndAccountKey(uploadId, pool.accountKey())
                 .orElseThrow(() -> new ApiException(ErrorCode.UPLOAD_NOT_FOUND));
         Set<Long> usedRows = usedRowIds(pool);
         List<Long> rowIds = rowRepository.findByUploadId(upload.getId()).stream().map(DepositRow::getId).toList();
@@ -249,18 +237,18 @@ public class DepositService {
      * 대조 (2026-10-27 같은 입금 계좌를 쓰는 공구 전체와 한 번에). 이 공구 화면에는 이 공구 주문과 관련된 입금·관련 없는 입금을
      * 보여 주고, 다른 공구 주문으로 보이는 입금은 otherRows 로 따로 보여 준다
      */
-    public MatchResponse match(Long sellerId, Long groupBuyId) {
-        GroupBuy groupBuy = groupBuyService.getOwned(sellerId, groupBuyId);
+    public MatchResponse match(Long groupBuyId) {
+        GroupBuy groupBuy = groupBuyService.get(groupBuyId);
         DepositPools.Pool pool = pools.of(groupBuy);
         Map<Long, GroupBuy> groupBuyById = pool.groupBuys().stream().collect(Collectors.toMap(GroupBuy::getId, Function.identity()));
         List<CustomerOrder> orders = orderRepository.findByGroupBuyIdInOrderByGroupBuyIdAscOrderNoAsc(pool.groupBuyIds());
         Map<Long, CustomerOrder> orderById = orders.stream().collect(Collectors.toMap(CustomerOrder::getId, Function.identity()));
         Function<CustomerOrder, OrderBrief> brief = o -> brief(o, groupBuyById);
         List<Payee> payees = orders.stream()
-                .filter(o -> o.isActive() && o.isPrepaid() && !o.isPaid())
+                .filter(o -> o.isActive() && !o.isPaid())
                 .map(DepositService::payee)
                 .toList();
-        List<DepositRow> rows = rowRepository.findByPool(pool.sellerId(), pool.accountKey());
+        List<DepositRow> rows = rowRepository.findByPool(pool.accountKey());
         Map<Long, Long> orderByRow = new HashMap<>();
         List<DepositConfirmation> confirmations = confirmationRepository.findActiveByGroupBuyIds(pool.groupBuyIds());
         confirmations.stream()
@@ -276,10 +264,10 @@ public class DepositService {
 
         // 대조 대상은 아니지만, 입금자가 이미 입금 확인된 주문·취소된 주문의 입금자인지 알려주는 데 쓴다
         List<Known> known = orders.stream()
-                .filter(o -> o.isPrepaid() && (o.isPaid() || !o.isActive()))
+                .filter(o -> o.isPaid() || !o.isActive())
                 .map(o -> new Known(payee(o), o.isActive() ? Relation.PAID : Relation.CANCELLED))
                 .toList();
-        Outcome outcome = DepositMatcher.match(payees, known, deposits, aliasMap(sellerId));
+        Outcome outcome = DepositMatcher.match(payees, known, deposits, aliasMap());
         Map<Long, Payee> payeeById = payees.stream().collect(Collectors.toMap(Payee::orderId, Function.identity()));
 
         Map<Long, DepositRow> rowById = unused.stream().collect(Collectors.toMap(DepositRow::getId, Function.identity()));
@@ -351,7 +339,7 @@ public class DepositService {
                 .toList();
         List<OrderBrief> unpaid = outcome.unpaid().stream().map(p -> orderById.get(p.orderId()))
                 .filter(o -> o.getGroupBuy().getId().equals(mine)).map(brief).toList();
-        // 판매자가 직접 고를 수 있는 주문: 이 공구의 모든 미입금 선입금 주문 → 같은 계좌를 쓰는 다른 공구의 미입금 주문
+        // 판매자가 직접 고를 수 있는 주문: 이 공구의 모든 미입금 주문 → 같은 계좌를 쓰는 다른 공구의 미입금 주문
         List<OrderBrief> openOrders = payees.stream().map(p -> orderById.get(p.orderId()))
                 .sorted(Comparator.comparing((CustomerOrder o) -> !o.getGroupBuy().getId().equals(mine)))
                 .map(brief).toList();
@@ -365,7 +353,7 @@ public class DepositService {
                 .handled(handled)
                 .otherRows(otherRows)
                 .sharedGroupBuys(pool.groupBuys().stream().filter(g -> !g.getId().equals(mine)).map(GroupBuy::getTitle).toList())
-                .bankName(bankHeaders.bankFor(sellerId, groupBuy.getBankName()))
+                .bankName(bankHeaders.bankFor(groupBuy.getBankName()))
                 .matchedCount(matched)
                 .suggestedCount(suggested)
                 .ambiguousCount(ambiguous)
@@ -450,7 +438,7 @@ public class DepositService {
             return null;
         }
         CustomerOrder o = orderById.get(related.orderId());
-        return o != null && !o.isActive() && o.isPrepaid() && !o.isPaid() && o.getRefundedAt() == null ? o.getId() : null;
+        return o != null && !o.isActive() && !o.isPaid() && o.getRefundedAt() == null ? o.getId() : null;
     }
 
     private static String statusLabel(Result r) {
@@ -465,15 +453,15 @@ public class DepositService {
 
     /** 판매자가 확정: 주문을 입금 확인됨으로 바꾸고, 입금자명 → 고객 별칭을 저장한다. */
     @Transactional
-    public ConfirmResponse confirm(Long sellerId, Long groupBuyId, List<ConfirmItem> items) {
+    public ConfirmResponse confirm(Long groupBuyId, List<ConfirmItem> items) {
         // 같은 입금 계좌를 쓰는 공구의 입금·주문이면 어느 공구 화면에서든 확정할 수 있다 (2026-10-27)
-        DepositPools.Pool pool = lockPool(groupBuyService.getOwned(sellerId, groupBuyId));
+        DepositPools.Pool pool = lockPool(groupBuyService.get(groupBuyId));
         LocalDateTime now = LocalDateTime.now(clock);
         List<String> errors = new ArrayList<>();
         int confirmed = 0;
         Set<Long> usedOrders = new HashSet<>();
         for (ConfirmItem item : items) {
-            DepositRow row = rowRepository.findByIdAndPool(item.rowId(), pool.sellerId(), pool.accountKey()).orElse(null);
+            DepositRow row = rowRepository.findByIdAndPool(item.rowId(), pool.accountKey()).orElse(null);
             CustomerOrder order = orderRepository.findById(item.orderId())
                     .filter(o -> pool.contains(o.getGroupBuy().getId())).orElse(null);
             if (row == null || order == null) {
@@ -498,7 +486,7 @@ public class DepositService {
             }
             // 취소된 주문도 환불 완료 전이면 받는다: 고객이 입금하고 바로 취소한 경우 → 입금 확정 + 환불 필요 (2026-10-19)
             boolean cancelled = !order.isActive();
-            if ((cancelled && order.getRefundedAt() != null) || !order.isPrepaid() || order.isPaid()
+            if ((cancelled && order.getRefundedAt() != null) || order.isPaid()
                     || !usedOrders.add(order.getId())) {
                 errors.add(ErrorCode.ORDER_CANNOT_CONFIRM.message(order.getOrderNo()));
                 continue;
@@ -506,10 +494,12 @@ public class DepositService {
             DepositConfirmation confirmation = cancelled
                     ? order.confirmPaidAfterCancel(row.getDepositorName(), row.getAmount(), row.getId(), now)
                     : order.confirmPaid(row.getDepositorName(), row.getAmount(), row.getId(), now);
-            aliasBook.record(sellerId, order, confirmation, now);
+            aliasBook.record(order, confirmation, now);
             orderRepository.flush(); // 같은 요청 안의 다음 줄이 이 확정을 보도록 (입금 1건은 주문 1건에만)
             confirmed++;
         }
+        // 입금 확인 댓글 초안 (13-5-4)
+        pool.groupBuys().forEach(g -> replyDrafts.refresh(g, now));
         return new ConfirmResponse(confirmed, errors);
     }
 
@@ -518,9 +508,9 @@ public class DepositService {
      * 지우지 않으므로 같은 거래내역을 다시 올려도 중복으로 건너뛰고, [되돌리기]로 다시 대조에 넣을 수 있다
      */
     @Transactional
-    public void markHandled(Long sellerId, Long groupBuyId, Long rowId, boolean handled) {
-        DepositPools.Pool pool = lockPool(groupBuyService.getOwned(sellerId, groupBuyId));
-        DepositRow row = rowRepository.findByIdAndPool(rowId, pool.sellerId(), pool.accountKey())
+    public void markHandled(Long groupBuyId, Long rowId, boolean handled) {
+        DepositPools.Pool pool = lockPool(groupBuyService.get(groupBuyId));
+        DepositRow row = rowRepository.findByIdAndPool(rowId, pool.accountKey())
                 .orElseThrow(() -> new ApiException(ErrorCode.DEPOSIT_NOT_FOUND));
         if (!handled) {
             row.unmarkHandled();
@@ -536,8 +526,8 @@ public class DepositService {
 
     /** 입금 확정 취소: 입금 줄을 다시 쓸 수 있게 풀고, 이 확정이 만든·바꾼 별칭을 되돌린다. */
     @Transactional
-    public void unconfirm(Long sellerId, Long groupBuyId, Long orderId) {
-        GroupBuy groupBuy = groupBuyService.lockOwned(sellerId, groupBuyId);
+    public void unconfirm(Long groupBuyId, Long orderId) {
+        GroupBuy groupBuy = groupBuyService.lock(groupBuyId);
         CustomerOrder order = orderRepository.findByIdAndGroupBuyId(orderId, groupBuy.getId())
                 .orElseThrow(() -> new ApiException(ErrorCode.ORDER_NOT_FOUND));
         if (!order.isPaid()) {
@@ -546,28 +536,28 @@ public class DepositService {
         if (order.getRefundedAt() != null) {
             throw new ApiException(ErrorCode.REFUNDED_CANNOT_UNCONFIRM);
         }
-        // 환불 신청이 기다리는 동안 확정을 취소하면 "주문 확정 전 + 환불 신청 중"으로 꼬인다. 수령 체크·주문 변경·취소처럼
-        // 환불 신청을 먼저 처리하게 한다 (2026-10-26)
-        if (order.isRefundPending()) {
-            throw new ApiException(ErrorCode.REFUND_PENDING_DECIDE_FIRST);
-        }
-        aliasBook.undo(sellerId, order, Set.of(order.getId()));
+        aliasBook.undo(order, Set.of(order.getId()));
         // 확정 기록은 지우지 않고 취소 시각만 남긴다. 취소된 주문이면 "입금 확정"이 잘못이었다는 뜻이므로 "환불 필요"도 함께 거둔다
-        order.cancelPaid(LocalDateTime.now(clock));
+        LocalDateTime now = LocalDateTime.now(clock);
+        order.cancelPaid(now);
+        orderRepository.flush();
+        replyDrafts.refresh(groupBuy, now);
     }
 
     /** 거래내역 없이 수동으로 입금 확정 (판매자가 은행앱으로 직접 확인한 경우) */
     @Transactional
-    public void manualConfirm(Long sellerId, Long groupBuyId, Long orderId, String depositorName, int amount) {
-        GroupBuy groupBuy = groupBuyService.lockOwned(sellerId, groupBuyId);
+    public void manualConfirm(Long groupBuyId, Long orderId, String depositorName, int amount) {
+        GroupBuy groupBuy = groupBuyService.lock(groupBuyId);
         CustomerOrder order = orderRepository.findByIdAndGroupBuyId(orderId, groupBuy.getId())
                 .orElseThrow(() -> new ApiException(ErrorCode.ORDER_NOT_FOUND));
-        if (!order.isActive() || !order.isPrepaid() || order.isPaid()) {
+        if (!order.isActive() || order.isPaid()) {
             throw new ApiException(ErrorCode.CANNOT_CONFIRM);
         }
         LocalDateTime now = LocalDateTime.now(clock);
         DepositConfirmation confirmation = order.confirmPaid(depositorName.trim(), amount, null, now);
-        aliasBook.record(sellerId, order, confirmation, now);
+        aliasBook.record(order, confirmation, now);
+        orderRepository.flush();
+        replyDrafts.refresh(groupBuy, now);
     }
 
     /** 살아 있는 확정에 쓰인 입금 줄 id (같은 입금 계좌를 쓰는 공구 전체) */
@@ -581,14 +571,14 @@ public class DepositService {
         return ids;
     }
 
-    private Map<String, Long> aliasMap(Long sellerId) {
+    private Map<String, Long> aliasMap() {
         Map<String, Long> map = new HashMap<>();
-        aliasRepository.findBySellerId(sellerId).forEach(a -> map.put(a.getDepositorName(), a.getCustomerId()));
+        aliasRepository.findAll().forEach(a -> map.put(a.getDepositorName(), a.getCustomerId()));
         return map;
     }
 
-    public List<AliasResponse> aliases(Long sellerId) {
-        List<DepositorAlias> list = aliasRepository.findBySellerId(sellerId);
+    public List<AliasResponse> aliases() {
+        List<DepositorAlias> list = aliasRepository.findAll();
         Map<Long, Customer> byId = customerRepository.findAllById(list.stream().map(DepositorAlias::getCustomerId).toList())
                 .stream().collect(Collectors.toMap(Customer::getId, Function.identity()));
         return list.stream()
@@ -598,16 +588,16 @@ public class DepositService {
     }
 
     @Transactional
-    public void deleteAlias(Long sellerId, Long aliasId) {
-        aliasRepository.delete(aliasRepository.findByIdAndSellerId(aliasId, sellerId)
+    public void deleteAlias(Long aliasId) {
+        aliasRepository.delete(aliasRepository.findById(aliasId)
                 .orElseThrow(() -> new ApiException(ErrorCode.ALIAS_NOT_FOUND)));
     }
 
     // ---------- 은행 헤더(컬럼) 설정 ----------
 
     /** 입금 대조 은행 설정 화면: 은행별 헤더(컬럼)명 + 입금자 별칭 */
-    public BankSettingsResponse bankSettings(Long sellerId) {
-        return new BankSettingsResponse(bankHeaders.list(sellerId), aliases(sellerId));
+    public BankSettingsResponse bankSettings() {
+        return new BankSettingsResponse(bankHeaders.list(), aliases());
     }
 
     // ---------- 내부 ----------
@@ -642,23 +632,25 @@ public class DepositService {
         }
     }
 
-    /** 대조에 쓰는 주문 모양 (대조 대상 주문·이미 입금 확인된 주문·취소된 주문 모두 같음) */
+    /**
+     * 대조에 쓰는 주문 모양 (대조 대상 주문·이미 입금 확인된 주문·취소된 주문 모두 같음).
+     * v2 주문 시각은 실제 댓글 시각이라 1시간 규칙을 쓴다 (13-5-3. v1 은 댓글 주문에 쓰지 않았음)
+     */
     private static Payee payee(CustomerOrder o) {
-        // 댓글 주문은 주문 시각이 댓글 시각이 아니라 반영한 시각이라 1시간 규칙을 보지 않는다 (2026-10-27)
         return new Payee(o.getId(), o.getCustomerId(), o.getDepositorName(), matchNickname(o), o.getExpectedAmount(),
-                o.getOrderedAt(), o.getAmountSetAt(), o.getSource() != OrderSource.COMMENT);
+                o.getOrderedAt(), o.getAmountSetAt(), true);
     }
 
     /**
-     * 댓글 주문은 닉네임에서 뗀 동·호수도 닉네임처럼 비교한다. 입금자명에 "2171505"처럼 동·호수만 적는 경우가 있어서
-     * (2026-10-26 동·호수를 닉네임에서 떼기 전과 같은 결과)
+     * 닉네임 비교 값: 닉네임 + 닉네임에서 뗀 동·호수. 입금자명에 "2171505"처럼 동·호수만 적는 경우가 있어서 (v1 2026-10-26).
+     * 판매자가 닉네임을 비웠으면 밴드 이름 그대로
      */
     private static String matchNickname(CustomerOrder o) {
+        String nickname = o.getNickname() == null || o.getNickname().isBlank() ? o.getCustomer().getNickname() : o.getNickname();
         String unit = o.getUnitAddress();
-        if (o.getSource() != OrderSource.COMMENT || unit == null || unit.isBlank()) {
-            return o.getNickname();
+        if (unit == null || unit.isBlank()) {
+            return nickname;
         }
-        String nickname = o.getNickname() == null ? "" : o.getNickname();
         return nickname.contains(unit) ? nickname : (nickname + " " + unit).trim();
     }
 
@@ -668,7 +660,7 @@ public class DepositService {
         }
         GroupBuy g = groupBuyById.get(o.getGroupBuy().getId());
         return new OrderBrief(o.getId(), o.getOrderNo(), o.getDepositorName(), o.getNickname(),
-                PhoneNumbers.last4(o.getPhone()), o.getExpectedAmount(), o.getOrderedAt(), o.getGroupBuy().getId(),
+                o.getCustomer().getNickname(), o.getExpectedAmount(), o.getOrderedAt(), o.getGroupBuy().getId(),
                 g == null ? null : g.getTitle());
     }
 }

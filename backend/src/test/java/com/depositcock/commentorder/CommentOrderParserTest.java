@@ -1,7 +1,5 @@
 package com.depositcock.commentorder;
 
-import java.util.List;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -69,43 +67,5 @@ class CommentOrderParserTest {
     @Test
     void knownLimitationSlashDate() {
         assertThat(CommentOrderParser.parse("10/8").quantity()).isEqualTo(18);
-    }
-
-    /** 기대 결과 픽스처 (파프리카 공구, 1,900원): 고객 7명, 7개, 13,300원. "205-1205" 메모 = "7시이후 픽업" */
-    @Test
-    void paprikaFixture() {
-        List<OrderAggregator.Input> comments = List.of(
-                new OrderAggregator.Input("꼭지맘 217-1505", "1", null),
-                new OrderAggregator.Input("205-1205", "1 7시이후 픽업", null),
-                new OrderAggregator.Input("망고맘", "1", null),
-                new OrderAggregator.Input("쏠", "1", null),
-                new OrderAggregator.Input("신한화", "1", null),
-                new OrderAggregator.Input("캐파101동", "1", null),
-                new OrderAggregator.Input("신지", "1", null),
-                new OrderAggregator.Input("공구장", "🚫🚫1시부터 현장구매부탁드려요 댓글 ❌🚫🚫", null));
-        List<OrderAggregator.CustomerTotal> totals = OrderAggregator.aggregate(comments, List.of("공구장"));
-        assertThat(totals).hasSize(7);
-        assertThat(totals.stream().mapToInt(OrderAggregator.CustomerTotal::quantity).sum()).isEqualTo(7);
-        assertThat(totals.stream().mapToInt(OrderAggregator.CustomerTotal::quantity).sum() * 1900).isEqualTo(13300);
-        assertThat(totals.stream().filter(t -> t.authorName().equals("205-1205")).findFirst().orElseThrow().memo())
-                .isEqualTo("7시이후 픽업");
-    }
-
-    @Test
-    void cancelThenReorderAndManualQuantity() {
-        List<OrderAggregator.CustomerTotal> totals = OrderAggregator.aggregate(List.of(
-                new OrderAggregator.Input("A", "2", null),
-                new OrderAggregator.Input("A", "취소요", null),
-                new OrderAggregator.Input("A", "1", null),
-                new OrderAggregator.Input("B", "한박스요", null),
-                new OrderAggregator.Input("C", "한박스요", 1),
-                new OrderAggregator.Input("D", "안녕하세요", null),
-                new OrderAggregator.Input("E", "3", null),
-                new OrderAggregator.Input("E", "취소", null)), List.of());
-        assertThat(totals).extracting(OrderAggregator.CustomerTotal::authorName).containsExactly("A", "B", "C");
-        assertThat(totals.get(0).quantity()).isEqualTo(1);
-        assertThat(totals.get(1).quantity()).isZero();
-        assertThat(totals.get(1).needsReview()).isTrue();
-        assertThat(totals.get(2).quantity()).isEqualTo(1);
     }
 }

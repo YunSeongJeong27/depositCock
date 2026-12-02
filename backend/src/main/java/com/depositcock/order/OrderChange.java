@@ -18,7 +18,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 주문 내용을 바꾼 기록 1건 (사람이 읽는 문장). 판매자 "주문 변경" 또는 고객이 같은 번호로 다시 주문한 경우 */
+/** 주문이 바뀐 기록 1건 (사람이 읽는 문장). 구매자 댓글로 자동 반영(COMMENT) 또는 판매자(SELLER) */
 @Entity
 @Table(name = "order_change")
 @Getter

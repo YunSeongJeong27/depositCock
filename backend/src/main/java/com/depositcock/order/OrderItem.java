@@ -37,7 +37,7 @@ public class OrderItem extends BaseTimeEntity {
     @Column(nullable = false)
     private String productNameSnapshot;
 
-    /** 주문 변경(OrderUpdate)에서만 바꾼다. 단가는 주문 당시 그대로 */
+    /** OrderItems 에서만 바꾼다. 단가는 주문 당시 그대로 */
     @Setter(AccessLevel.PACKAGE)
     @Column(nullable = false)
     private int quantity;
@@ -48,7 +48,7 @@ public class OrderItem extends BaseTimeEntity {
     public OrderItem(CustomerOrder order, Product product, int quantity) {
         this.order = order;
         this.product = product;
-        this.productNameSnapshot = product.getName();
+        this.productNameSnapshot = product.displayName();
         this.quantity = quantity;
         this.unitPriceSnapshot = product.getUnitPrice();
     }

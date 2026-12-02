@@ -32,10 +32,10 @@ public interface DepositConfirmationRepository extends JpaRepository<DepositConf
     @Query("update DepositConfirmation c set c.depositRowId = null, c.rowUpdatedAt = :now where c.depositRowId in :rowIds")
     int unlinkDepositRows(@Param("rowIds") Collection<Long> rowIds, @Param("now") LocalDateTime now);
 
-    /** 주문이 하나도 남지 않아 지울 고객(Customers.deleteWithoutOrders)을 "별칭 바꾸기 전 고객"으로 가리키는 확정 기록의 연결을 비운다 */
+    /** 주문이 하나도 남지 않아 지울 구매자(Customers.deleteWithoutOrders)를 "별칭 바꾸기 전 구매자"로 가리키는 확정 기록의 연결을 비운다 */
     @Modifying(flushAutomatically = true)
     @Query("update DepositConfirmation c set c.aliasPreviousCustomerId = null, c.rowUpdatedAt = :now"
-            + " where c.aliasPreviousCustomerId in (select cu.id from Customer cu where cu.sellerId = :sellerId"
-            + " and not exists (select o.id from CustomerOrder o where o.customer = cu))")
-    int unlinkPreviousCustomersWithoutOrders(@Param("sellerId") Long sellerId, @Param("now") LocalDateTime now);
+            + " where c.aliasPreviousCustomerId in (select cu.id from Customer cu"
+            + " where not exists (select o.id from CustomerOrder o where o.customer = cu))")
+    int unlinkPreviousCustomersWithoutOrders(@Param("now") LocalDateTime now);
 }

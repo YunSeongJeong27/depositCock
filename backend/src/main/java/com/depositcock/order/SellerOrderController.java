@@ -1,13 +1,9 @@
 package com.depositcock.order;
 
-import java.util.List;
-
+import com.depositcock.order.OrderDtos.EditRequest;
 import com.depositcock.order.OrderDtos.PickedUpRequest;
-import com.depositcock.order.OrderDtos.SellerOrder;
-import com.depositcock.security.CurrentSeller;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -15,58 +11,36 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/** 주문 관리. 바꾼 뒤 화면은 공구 상세(/api/group-buys/{id}/detail)를 다시 읽는다 */
 @RestController
-@RequestMapping("/api/seller/group-buys/{groupBuyId}/orders")
+@RequestMapping("/api/group-buys/{groupBuyId}/orders/{orderId}")
 @RequiredArgsConstructor
 public class SellerOrderController {
 
     private final SellerOrderService service;
-    private final OrderDeletion deletion;
 
-    /** 완료된 주문 여러 건 삭제 (2026-10-19) */
-    @PostMapping("/delete")
-    public OrderDtos.DeleteOrdersResponse delete(@PathVariable Long groupBuyId,
-                                                 @Valid @RequestBody OrderDtos.DeleteOrdersRequest request) {
-        return new OrderDtos.DeleteOrdersResponse(deletion.delete(CurrentSeller.id(), groupBuyId, request.orderIds()));
+    @PostMapping("/picked-up")
+    public void pickedUp(@PathVariable Long groupBuyId, @PathVariable Long orderId, @RequestBody PickedUpRequest request) {
+        service.setPickedUp(groupBuyId, orderId, request.pickedUp());
     }
 
-    @GetMapping
-    public List<SellerOrder> list(@PathVariable Long groupBuyId) {
-        return service.list(CurrentSeller.id(), groupBuyId);
+    @PutMapping
+    public void edit(@PathVariable Long groupBuyId, @PathVariable Long orderId, @Valid @RequestBody EditRequest request) {
+        service.edit(groupBuyId, orderId, request);
     }
 
-    @PostMapping("/{orderId}/picked-up")
-    public SellerOrder pickedUp(@PathVariable Long groupBuyId, @PathVariable Long orderId,
-                                @RequestBody PickedUpRequest request) {
-        return service.setPickedUp(CurrentSeller.id(), groupBuyId, orderId, request.pickedUp());
+    @PostMapping("/follow-comments")
+    public void followComments(@PathVariable Long groupBuyId, @PathVariable Long orderId) {
+        service.followComments(groupBuyId, orderId);
     }
 
-    /** 판매자가 고객의 변경 요청을 대신 반영 */
-    @PutMapping("/{orderId}")
-    public SellerOrder edit(@PathVariable Long groupBuyId, @PathVariable Long orderId,
-                            @Valid @RequestBody OrderDtos.SellerEditRequest request) {
-        return service.edit(CurrentSeller.id(), groupBuyId, orderId, request);
+    @PostMapping("/cancel")
+    public void cancel(@PathVariable Long groupBuyId, @PathVariable Long orderId) {
+        service.cancel(groupBuyId, orderId);
     }
 
-    @PostMapping("/{orderId}/cancel")
-    public SellerOrder cancel(@PathVariable Long groupBuyId, @PathVariable Long orderId) {
-        return service.cancel(CurrentSeller.id(), groupBuyId, orderId);
-    }
-
-    @PostMapping("/{orderId}/refunded")
-    public SellerOrder refunded(@PathVariable Long groupBuyId, @PathVariable Long orderId) {
-        return service.markRefunded(CurrentSeller.id(), groupBuyId, orderId);
-    }
-
-    /** 고객의 환불 신청: [주문 취소 후 환불 진행] */
-    @PostMapping("/{orderId}/refund-request/approve")
-    public SellerOrder approveRefund(@PathVariable Long groupBuyId, @PathVariable Long orderId) {
-        return service.decideRefund(CurrentSeller.id(), groupBuyId, orderId, true);
-    }
-
-    /** 고객의 환불 신청: [환불 신청 취소] */
-    @PostMapping("/{orderId}/refund-request/reject")
-    public SellerOrder rejectRefund(@PathVariable Long groupBuyId, @PathVariable Long orderId) {
-        return service.decideRefund(CurrentSeller.id(), groupBuyId, orderId, false);
+    @PostMapping("/refunded")
+    public void refunded(@PathVariable Long groupBuyId, @PathVariable Long orderId) {
+        service.markRefunded(groupBuyId, orderId);
     }
 }

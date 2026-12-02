@@ -15,7 +15,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * 입금자명 → 고객 키. 입금을 확정할 때 저장하고 다음 공구부터 자동 매칭에 쓴다 (단골 반복).
+ * 입금자명 → 구매자. 입금을 확정할 때 저장하고 다음 공구부터 자동 매칭에 쓴다 (단골 반복).
  */
 @Entity
 @Table(name = "depositor_alias")
@@ -26,9 +26,6 @@ public class DepositorAlias extends BaseTimeEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
-    @Column(nullable = false)
-    private Long sellerId;
 
     /** 공백을 지운 입금자명 */
     @Column(nullable = false)
@@ -42,8 +39,7 @@ public class DepositorAlias extends BaseTimeEntity {
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
-    public DepositorAlias(Long sellerId, String depositorName, Long customerId, LocalDateTime createdAt) {
-        this.sellerId = sellerId;
+    public DepositorAlias(String depositorName, Long customerId, LocalDateTime createdAt) {
         this.depositorName = depositorName;
         this.customerId = customerId;
         this.createdAt = createdAt;
