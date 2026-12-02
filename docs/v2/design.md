@@ -13,7 +13,7 @@ v1(입금콕 웹 서비스)은 `v1/main`·`v1/dev` 브랜치로 옮겼다 (14장
 
 ## 0. 새 대화방(에이전트)이 처음 할 일
 
-1. 이 문서를 끝까지 읽는다. 사진은 `docs/v2/images/` (16장 목록).
+1. 이 문서를 끝까지 읽는다. 사진은 `docs/v2/images/` (16장 목록). 밴드 가이드 원문(받은 페이지 전부)은 `docs/v2/밴드API-가이드-원문.md`.
 2. 루트 `CLAUDE.md`의 사용자 대화 규칙을 지킨다. 특히:
    - 짧고 직접적으로. 주어(누가·무엇을)를 빼지 않는다. "그쪽", "회사", "프로그램" 같은 가리킴 말 대신 이름을 쓴다.
    - 확인한 것과 판단을 구분해 표시한다. 확인하지 않은 것을 찾아온 사실처럼 말하지 않는다.
@@ -176,6 +176,8 @@ API를 부를 때 실제로 붙는 것은 **access token**이다. Client ID/Secr
 ## 8. 밴드 API — 사용자가 보낸 공식 가이드 캡처 내용 (2026-11-30)
 
 가이드 위치: `developers.band.us` → API → 개발 가이드. 메뉴: 로그인 - OAuth 토큰 얻기, 사용자 정보 조회, 밴드 목록 조회, 글 목록 조회, 글 상세 조회, 글 쓰기, 글 삭제, 댓글 목록 조회, 댓글 작성, 댓글 삭제, 쓰기/삭제 권한 조회, 앨범 목록 조회, 사진 목록 조회, 오류 처리, Open API Examples.
+받은 방식: 8-1~8-3은 캡처 (사진 15~22, 2026-11-30). 8-4~8-10은 사용자가 텍스트로 보냄 (2026-12-02).
+원문: `docs/v2/밴드API-가이드-원문.md`에 받은 페이지 11개를 가이드 메뉴 순서로 합쳐 두었다 (텍스트는 그대로, 사진은 AI가 글자로 옮겨 적음).
 
 ### 8-1. 로그인 - OAuth 토큰 얻기 (사진 15, 방식 A용 참고)
 - "밴드 오픈 API를 사용하기 위해서는 인증 토큰(access token)이 필요합니다."
@@ -239,9 +241,114 @@ API를 부를 때 실제로 붙는 것은 **access token**이다. Client ID/Secr
 - 응답: `result_code` (성공:1), `result_data.message` → `{"result_code": 1, "result_data": {"message": "success"}}`
 - 어느 댓글에 답하는지 지정하는 파라미터가 없다 → "자동 답글"은 글 아래 **새 댓글**로 달린다. 누구에게 답하는지는 본문에 닉네임을 적어 표시한다 [판단]
 
+### 8-4. 댓글 목록 조회 (텍스트 2026-12-02)
+- 설명: "특정 글에 달린 댓글 목록을 조회합니다."
+- `[GET] https://openapi.band.us/v2/band/post/comments`
+
+| Parameter | Type | 필수 | 설명 |
+|---|---|---|---|
+| access_token | string | Y | 사용자 인증 접근 토큰 |
+| band_key | string | Y | 밴드 식별자 |
+| post_key | string | Y | 글 식별자 |
+| sort | string | N | 기본값 생성순. `+created_at` 생성순, `-created_at` 최신순 |
+
+- locale 파라미터는 표에 없다 (글 목록 조회에는 있음).
+- 응답: `result_code` (성공:1), `result_data.paging` (previous_params "현재 제공되지 않습니다", next_params), `result_data.items` (댓글목록)
+- next_params 안내는 글 목록 조회(8-2)와 같은 문장이다. 예시 주소도 `/v2/band/posts` 그대로 적혀 있다. 응답 예시의 next_params = `{after, post_key, band_key, access_token}` (limit 없음).
+- items[i] (가이드 표): band_key, post_key, comment_key(댓글 식별자), content(댓글 본문), emotion_count, is_audio_included(음성 댓글인지 여부), created_at(long, 댓글 작성일), author, photo{url, height, width}
+- author: name, description, role, profile_image_url, user_key(작성자의 사용자 식별자)
+- 주의: "시간 관련 값은 모두 epoch time으로 표시됩니다." 예시 값 `1444110980000` → 밀리초
+
+가이드 표와 응답 예시가 안 맞는 곳 [사실, 원문 대조]
+
+| 항목 | 표 | 응답 예시 |
+|---|---|---|
+| 음성 댓글 | `is_audio_included` | `is_audio_comment` |
+| author.user_key, role | 있음 | 없음 (name, description, profile_image_url만) |
+| 소환 태그 | `<band:refer user_key="abcde">` | content 안에 `<band:refer user_no="122">Sujan</band:refer>` |
+| sticker | 없음 | `"sticker": null` |
+| update_param | 없음 | `"update_param": {...}` (설명 없음) |
+| 표 자체 | band_key 줄 설명이 "글 본문 (html 태그…)", 첫 author 줄 설명이 "밴드 식별자", author가 두 번 나옴 → 가이드 표 오타로 보임 [판단] | |
+
+판단
+- [판단] 주소 버전은 `/v2`를 쓴다. 9장 JS 예제(`/v2`)와 같고 Kotlin 예제(`/v2.1`)와 다르다.
+- [판단] 다음 페이지는 같은 주소 `/v2/band/post/comments`에 next_params 값을 그대로 붙여 부른다. 예시의 `after` 값이 두 번째 댓글의 comment_key와 같다 → after = 이번 페이지 마지막 댓글의 comment_key로 보인다.
+- 한 페이지에 댓글이 몇 개 오는지, 처음부터 limit를 줄 수 있는지는 가이드에 없다.
+- next_params 안에 access_token이 있다 → 로그에 그대로 찍지 않는다 (8-2와 같음).
+- [판단] 댓글 본문에도 `<band:refer …>` 같은 태그가 들어올 수 있다 (응답 예시) → 주문 해석 전에 태그를 지운다.
+- [판단] 예시 작성자 이름 `"Jordan Lee  "`처럼 끝에 공백이 있다 → 앞뒤 공백을 지우고 비교한다.
+- 가이드에 없는 것: 대댓글(답글)이 목록에 들어오는지, 비밀 댓글·스티커만 단 댓글이 어떻게 오는지, 수정된 댓글 표시 → 10-1에서 실제 호출로 확인
+
+### 8-5. 오류 처리 (텍스트 2026-12-02)
+- 실패 시 result_data: `message` (nullable N, 오류 메시지), 두 번째 줄도 이름이 `message` (nullable Y, 오류 상세)로 적혀 있다. v1 때 가짜 토큰 실제 응답은 `result_data.detail` 객체였다 (9장) → 두 번째는 `detail`로 보인다 [판단].
+- 전체 코드 목록은 원문 파일에 있다. v2와 관계있는 코드만 골랐다. "v2가 할 일"은 [제안].
+
+| result_code | message | 가이드 설명 | v2가 할 일 [제안] |
+|---|---|---|---|
+| 1001 | App quota has been exceeded | 쿼터 초과 | 가져오기를 멈추고 판매자 화면에 표시, 다음 주기에 다시. 쿼터 크기는 가이드에 없음 |
+| 1002 | User quota has been exceeded | 사용자별 쿼터 초과 | 1001과 같음 |
+| 1003 | Cool down time restriction | 쿨타임 제한(짧은 시간 안에 연속 호출 불가). "쿨타임 제한이 해제된 후에 다시 시도하세요." | 잠시 뒤 다시. 쿨타임 길이는 가이드에 없음 → 10초 간격은 계속 JS 예제 문서 기준 (9장) |
+| 10401 | Unauthorized | 인증 실패(인증 토큰이 없거나 만료된 경우). "로그인하여 새로 인증 토큰을 받아서 다시 시도하세요." | "토큰을 다시 넣어 주세요" 안내 ([밴드 계정 연동]으로 재발급, 7장) |
+| 10403 | Forbidden | 접근 차단(권한이 없는 경우) | 권한 없음 안내 |
+| 2142 | Only Band Leaders are allowed to do this | 밴드 리더만 허용하는 기능 | 권한 없음 안내 |
+| 60102 | Not Band member | 밴드 멤버가 아님 | 설정에서 밴드를 다시 고르게 안내 |
+| 60200 | This Band is invalid or not connected. | 없는 밴드이거나 연동되지 않은 밴드 | 위와 같음 |
+| 60203 | 앱과 연동된 밴드가 아님 | | 위와 같음 ([밴드 계정 연동]에서 그 밴드를 골랐는지) |
+| 60204 | This Band did not allow access by the user. | 접근 불가 설정된 밴드 | 위와 같음 |
+| 60400 | Only designated member(s) can write post | 글쓰기 권한 없음 | 확인 댓글 보내기 실패 안내. 댓글 쓰기에도 이 코드가 오는지는 가이드에 없음 |
+| 3001 | Exceeded chareacter limit | 문자열의 길이 제한 초과 | 확인 댓글 문구를 줄이라고 안내. 몇 자까지인지는 가이드에 없음 |
+| 211, 212, 3000, 60000 | 파라미터·호출 오류 | | v2 코드 문제. 기록하고 표시 |
+| 2300 | Invalid response | 서버 응답 오류 | 기록하고 다음 주기에 다시 |
+
+- 목록에 없는 코드: v1 때 가짜 토큰으로 받은 `result_code 300` "oauth error" (HTTP 401, 9장)는 이 표에 없다 → 300도 인증 실패로 처리한다 [제안].
+
+### 8-6. 밴드 목록 조회 (텍스트 2026-12-02)
+- 설명: "로그인 사용자가 가입한 밴드의 목록을 조회한다."
+- `[GET] https://openapi.band.us/v2.1/bands`, 파라미터 access_token(Y)만
+- 응답 `result_data.bands[i]`: name(밴드 이름), band_key, cover(커버 이미지 url), member_count(멤버 수)
+- 9장 공개 예제와 같은 주소다.
+- 방식 B 토큰은 [밴드 계정 연동] 때 고른 밴드에만 권한이 있다 (7장). 이 목록에 가입한 밴드가 전부 나오는지, 연동한 밴드만 나오는지는 가이드에 없다 → 10-1.
+
+### 8-7. 사용자 정보 조회 (텍스트 2026-12-02)
+- 설명: "로그인 사용자의 프로필 정보를 가져온다."
+- `[GET] https://openapi.band.us/v2/profile`
+
+| Parameter | Type | 필수 | 설명 |
+|---|---|---|---|
+| access_token | string | Y | 사용자 인증 접근 토큰 |
+| band_key | string | N | 밴드 식별자. "입력하지 않을 경우, 기본 프로필로 조회됩니다." |
+
+- 응답 `result_data`: user_key(사용자 식별자), profile_image_url, name, is_app_member(서비스(앱) 연동 여부), message_allowed(메시지 수신 허용 여부)
+- 응답 예시 JSON에 `"name": "Jordan Lee"` 뒤 쉼표가 빠져 있다 (가이드 오타).
+- [판단] 밴드마다 프로필 이름이 다를 수 있으므로 band_key를 넣어 조회한다.
+- 이 user_key와 댓글 author.user_key가 같은 값인지는 가이드에 없다 → 10-1.
+
+### 8-8. 쓰기/삭제 권한 조회 (텍스트 2026-12-02)
+- 설명: "로그인 사용자가 특정 밴드에 쓰기/삭제 권한을 가지고 있는지 조회합니다. 밴드 리더의 설정에 따라 사용자가 가입해 있는 밴드이지만 글쓰기/댓글쓰기 권한이 없는 경우도 있으니, 이 API 조회 결과를 확인 후에 권한이 있는 경우에만 글쓰기/댓글쓰기를 시도하면 됩니다."
+- `[GET] https://openapi.band.us/v2/band/permissions`
+- 파라미터: access_token(Y), band_key(Y), permissions(Y, 쉼표 구분): `posting` 글 작성, `commenting` 댓글 작성, `contents_deletion` 글/댓글 삭제 (작성자 검사 안함)
+- 응답: 표는 `result_data.permissions` (필터링된 권한 목록), 예시는 `"permission"` (s 없음) → 이름이 다르다. 둘 다 읽게 만든다 [제안]. 실제 이름은 10-1.
+- 9장 공개 예제와 같은 주소다.
+
+### 8-9. 댓글 삭제 (텍스트 2026-12-02)
+- 설명: "특정 댓글을 삭제합니다. 동일한 Client ID에서 작성된 댓글을 삭제할 수 있습니다."
+- `[POST] https://openapi.band.us/v2/band/post/comment/remove`, 파라미터 access_token, band_key, post_key, comment_key (모두 Y)
+- 응답: `{"result_code": 1, "result_data": {"message": "success"}}`
+- [판단] v2가 단 확인 댓글만 지울 수 있다. 판매자가 밴드 앱에서 직접 쓴 댓글은 Client ID가 달라 지울 수 없다고 본다.
+- [판단] 댓글 작성 응답(8-3)은 message만 주고 comment_key를 주지 않는다 → 보낸 확인 댓글을 지우려면 그다음 댓글 목록 조회에서 판매자 user_key·본문이 같은 댓글을 찾아 comment_key를 알아내야 한다.
+- 9장 Kotlin 예제와 같은 주소다.
+
+### 8-10. 글 상세 조회 (텍스트 2026-12-02)
+- 설명: "특정 글의 상세정보를 조회합니다."
+- `[GET] https://openapi.band.us/v2.1/band/post`, 파라미터 access_token, band_key, post_key (모두 Y)
+- 응답 `result_data.post`: content(html 태그 이스케이프, 소환 태그 예시 같음), author{name, description, role, profile_image_url, user_key}, post_key, comment_count, created_at, photo, emotion_count, band_key, post_read_count(글 읽은 수)
+- 응답 예시: content에 `<band:attachment type="photo" id="3452" />` 같은 첨부 태그가 있다. `photo`·`video`는 표(object 하나)와 달리 id를 키로 한 맵이다. 표에 없는 `is_multilingual`, `shared_count`가 있다.
+- 9장 Kotlin 예제와 같은 주소(`/v2.1`)다.
+- [판단] 공구 등록 화면에서 본문을 보여 줄 때 `band:refer`, `band:attachment`, `band:hashtag` 태그를 지운다.
+
 ---
 
-## 9. 밴드 API — 공개 예제 코드로 확인한 것 (공식 가이드로 다시 확인할 것)
+## 9. 밴드 API — 공개 예제 코드로 확인한 것 (2026-12-02 공식 가이드 8-4~8-10과 대조함)
 
 출처: 가이드 "Open API Examples"(사진 16)에 걸린 언어별 저장소 중 JS·Kotlin을 직접 받아 읽음 (2026-11-30)
 - JS: github.com/jiwoo-choi/band-api-example (설명 문서 포함)
@@ -250,35 +357,49 @@ API를 부를 때 실제로 붙는 것은 **access token**이다. Client ID/Secr
 
 | 항목 | 내용 | 근거 |
 |---|---|---|
-| 호출 간격 | "짧은 간격의 호출은 거부됩니다. 10초 정도의 시간 간격을 유지하세요." | JS 예제 문서 tips |
-| 토큰 전달 | 모든 호출에서 쿼리 `access_token` | JS·Kotlin 예제 |
-| 사용자 정보 | `GET /v2/profile` → result_data.name, profile_image_url | Kotlin |
-| 밴드 목록 | `GET /v2.1/bands` → result_data.bands[].name, band_key | JS·Kotlin |
-| 글 상세 | `GET /v2.1/band/post` (band_key, post_key) → result_data.post.content | Kotlin |
-| 댓글 목록 | `GET …/band/post/comments` (band_key, post_key, sort=`+created_at` 또는 `-created_at`) → result_data.items[].comment_key, content | JS는 `/v2`, Kotlin은 `/v2.1` → **버전 다름, 확인 필요** |
-| 댓글 삭제 | `POST /v2/band/post/comment/remove` (band_key, post_key, comment_key) | Kotlin |
-| 권한 조회 | `GET /v2/band/permissions` (band_key, permissions=`posting,commenting,contents_deletion`) | JS·Kotlin |
-| 글 쓰기 | `POST /v2.2/band/post/create` (band_key, content, do_push) | Kotlin |
+| 호출 간격 | "짧은 간격의 호출은 거부됩니다. 10초 정도의 시간 간격을 유지하세요." | JS 예제 문서 tips. 공식 오류 처리(8-5)에 1003 "쿨타임 제한"은 있지만 간격 길이는 없다 |
+| 토큰 전달 | 모든 호출에서 쿼리 `access_token` | JS·Kotlin 예제. 공식 가이드 표도 모두 access_token 파라미터 |
+| 사용자 정보 | `GET /v2/profile` → result_data.name, profile_image_url | Kotlin. **공식 가이드와 같음 (8-7)** |
+| 밴드 목록 | `GET /v2.1/bands` → result_data.bands[].name, band_key | JS·Kotlin. **공식 가이드와 같음 (8-6)** |
+| 글 상세 | `GET /v2.1/band/post` (band_key, post_key) → result_data.post.content | Kotlin. **공식 가이드와 같음 (8-10)** |
+| 댓글 목록 | `GET …/band/post/comments` (band_key, post_key, sort=`+created_at` 또는 `-created_at`) → result_data.items[].comment_key, content | JS는 `/v2`, Kotlin은 `/v2.1` → **공식 가이드는 `/v2` (8-4)** |
+| 댓글 삭제 | `POST /v2/band/post/comment/remove` (band_key, post_key, comment_key) | Kotlin. **공식 가이드와 같음 (8-9)** |
+| 권한 조회 | `GET /v2/band/permissions` (band_key, permissions=`posting,commenting,contents_deletion`) | JS·Kotlin. **공식 가이드와 같음 (8-8)** |
+| 글 쓰기 | `POST /v2.2/band/post/create` (band_key, content, do_push) | Kotlin. 공식 가이드는 받지 않음 (v2에서 안 씀) |
 
 v1 때 직접 실행해 본 것 (v1 `docs/design.md` 8장, 2026-10)
-- 토큰 없음 → "unauthorized", 가짜 토큰 → HTTP 401 `{"result_data":{"message":"oauth error","detail":{"error":"invalid_token","error_description":""}},"result_code":300}`
+- 토큰 없음 → "unauthorized", 가짜 토큰 → HTTP 401 `{"result_data":{"message":"oauth error","detail":{"error":"invalid_token","error_description":""}},"result_code":300}` (result_code 300은 공식 오류 처리 표 8-5에 없다)
 - 쿼리 `access_token`과 헤더 `Authorization: Bearer` 둘 다 인식
 - 서버가 경로보다 토큰을 먼저 검사 (없는 경로도 401)
-- v1 메모: 댓글 응답 result_data.items[] {comment_key, content, created_at(ms), author{name, description, user_key, …}}, result_data.paging.next_params(맵) — 문서·오픈소스 기준, 실제 토큰으로는 미검증
+- v1 메모: 댓글 응답 result_data.items[] {comment_key, content, created_at(ms), author{name, description, user_key, …}}, result_data.paging.next_params(맵) — 문서·오픈소스 기준, 실제 토큰으로는 미검증. 공식 가이드 표(8-4)와 필드 이름이 같다 (author.user_key가 실제로 오는지는 10-1)
 
 ---
 
-## 10. 아직 받지 못한 가이드 페이지 (메모, 사용자가 나중에 다른 대화방에서 줌)
+## 10. 가이드 페이지 받은 현황
 
-- [ ] 댓글 목록 조회 (가장 먼저 필요: 버전 v2/v2.1, 페이지 넘기기, 댓글 본문 태그 여부, 응답 필드)
-- [ ] 밴드 목록 조회
-- [ ] 사용자 정보 조회
-- [ ] 쓰기/삭제 권한 조회
-- [ ] 오류 처리 (result_code 목록)
-- [ ] 글 상세 조회
-- [ ] 댓글 삭제
-- (필요하면) 글 쓰기, 글 삭제, 앨범 목록 조회, 사진 목록 조회
-- 받으면 8장에 페이지별로 옮겨 적고, 9장과 다른 점을 표시한다.
+- [x] 댓글 목록 조회 (8-4, 2026-12-02 텍스트)
+- [x] 오류 처리 (8-5, 2026-12-02 텍스트)
+- [x] 밴드 목록 조회 (8-6, 2026-12-02 텍스트)
+- [x] 사용자 정보 조회 (8-7, 2026-12-02 텍스트)
+- [x] 쓰기/삭제 권한 조회 (8-8, 2026-12-02 텍스트)
+- [x] 댓글 삭제 (8-9, 2026-12-02 텍스트)
+- [x] 글 상세 조회 (8-10, 2026-12-02 텍스트)
+- 받지 않음 (v2에서 안 씀): 글 쓰기, 글 삭제, 앨범 목록 조회, 사진 목록 조회
+- 원문: `docs/v2/밴드API-가이드-원문.md` (사진으로 받은 페이지까지 합침)
+
+### 10-1. 윤성님 맥북에서 실제 호출로 확인할 것
+가이드에 없거나 가이드 표와 응답 예시가 다른 것. Claude 클라우드 서버에서는 `openapi.band.us`가 막혀 있다 (11장). 밴드 서비스 발급 심사(6장)가 끝나 토큰을 받은 뒤에 한다.
+1. 댓글 목록 응답에 `author.user_key`가 오는지 (표에는 있고 예시에는 없음, 8-4)
+2. 사용자 정보 조회의 user_key와 댓글 `author.user_key`가 같은 값인지 (판매자 댓글을 집계에서 빼는 데 씀, 8-7)
+3. 음성 댓글 필드 이름: `is_audio_included` / `is_audio_comment` (8-4)
+4. 권한 조회 응답 이름: `permissions` / `permission` (8-8)
+5. 댓글 한 페이지 개수와 next_params 모양 (limit가 있는지, 8-4)
+6. 대댓글(답글), 비밀 댓글, 스티커만 단 댓글이 어떻게 오는지 (8-4)
+7. 밴드 목록에 가입한 밴드가 전부 나오는지, [밴드 계정 연동]에서 고른 밴드만 나오는지 (8-6)
+8. 쿨타임(1003)이 몇 초 간격부터 나는지 (8-5)
+9. 확인 댓글 본문 길이 제한 (3001, 8-5)
+10. 확인 댓글 본문에 `<band:refer user_key="…">닉네임</band:refer>`를 넣으면 밴드에서 멘션(소환)으로 보이는지. 가이드에는 글·댓글 본문 안의 태그 예시만 있고, 댓글 작성 때 넣어도 되는지는 없다
+11. 실패 응답 result_data의 두 번째 필드 이름 (가이드 표는 message가 두 번, v1 때 실제 응답은 detail, 8-5)
 
 ---
 
@@ -324,7 +445,7 @@ v2에 필요 없는 것 [제안] (사용자 결정 2026-11-25 "서버가 필요�
 - **편의 기능 후보:**
   - 새 댓글 자동 가져오기 (주기 [미결] Q1, 최소 10초: 9장)
   - 가져올 때마다 그 글의 댓글 전체를 다시 읽어 집계 → 구매자가 밴드에서 댓글을 고치거나 지우면 집계에도 반영
-  - 판매자 본인 댓글(확인 댓글 포함)은 집계에서 뺀다: 사용자 정보 조회(`/v2/profile`)의 판매자 user_key와 댓글 작성자 user_key를 비교 (댓글 응답에 user_key가 있는지는 댓글 목록 조회 가이드로 확인 필요)
+  - 판매자 본인 댓글(확인 댓글 포함)은 집계에서 뺀다: 사용자 정보 조회(`/v2/profile`, 8-7)의 판매자 user_key와 댓글 작성자 user_key를 비교. 댓글 목록 조회 가이드 표에는 `author.user_key`가 있지만 응답 예시에는 없다 (8-4) → 실제 호출로 확인 (10-1). 없으면 작성자 이름으로 비교한다 [제안]
   - 해석이 애매한 댓글(REVIEW)은 판매자가 수량을 정함, 같은 구매자 여러 댓글 합산, 취소 댓글 반영 (v1 그대로)
   - 입금 대조의 주문자 이름 = 댓글 닉네임 (v1 입금자 별칭 기능 그대로)
   - 확인 댓글 문구를 판매자가 바꿀 수 있게 (예: "{닉네임}님 {상품} {수량}개 주문 확인했습니다")
@@ -398,3 +519,5 @@ v2에 필요 없는 것 [제안] (사용자 결정 2026-11-25 "서버가 필요�
 | 22-가이드-댓글작성.jpg | 댓글 작성 | 2026-11-30 |
 
 (사용자가 보낸 "밴드 공유 버튼" 가이드 캡처는 v2와 관계없어 넣지 않았다.)
+
+가이드 원문 모음: `docs/v2/밴드API-가이드-원문.md` — 텍스트로 받은 7개 페이지 (2026-12-02) + 사진 15·16·17~22를 글자로 옮겨 적은 4개 페이지
