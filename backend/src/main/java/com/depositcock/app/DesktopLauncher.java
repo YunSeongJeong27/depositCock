@@ -118,12 +118,13 @@ public class DesktopLauncher {
         thread.start();
     }
 
+    /** 메뉴 막대 아이콘. 못 만들면(화면 없는 환경 등) 아이콘 없이 계속 돈다: 화면의 [입금콕 끄기]로 끈다 */
     private void installTray(String url) {
-        if (GraphicsEnvironment.isHeadless() || !SystemTray.isSupported()) {
-            log.info("메뉴 막대 아이콘을 쓸 수 없는 환경입니다. 화면의 [입금콕 끄기]로 끌 수 있습니다.");
-            return;
-        }
         try {
+            if (GraphicsEnvironment.isHeadless() || !SystemTray.isSupported()) {
+                log.info("메뉴 막대 아이콘을 쓸 수 없는 환경입니다. 화면의 [입금콕 끄기]로 끌 수 있습니다.");
+                return;
+            }
             PopupMenu menu = new PopupMenu();
             MenuItem open = new MenuItem("입금콕 열기");
             open.addActionListener(e -> openBrowser(url));
@@ -136,7 +137,8 @@ public class DesktopLauncher {
             icon.setImageAutoSize(true);
             icon.addActionListener(e -> openBrowser(url));
             SystemTray.getSystemTray().add(icon);
-        } catch (Exception e) {
+        } catch (Exception | Error e) {
+            // AWTError(화면 서버에 연결 못 함)는 Exception 이 아니라 Error 라 같이 받는다
             log.warn("메뉴 막대 아이콘을 만들지 못했습니다: {}", e.getMessage());
         }
     }
@@ -170,7 +172,7 @@ public class DesktopLauncher {
                 Desktop.getDesktop().browse(URI.create(url));
                 return;
             }
-        } catch (Exception e) {
+        } catch (Exception | Error e) {
             // 아래 명령으로
         }
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
@@ -185,10 +187,13 @@ public class DesktopLauncher {
     }
 
     private static void showError(String message) {
-        if (GraphicsEnvironment.isHeadless()) {
-            System.err.println(message);
-            return;
+        System.err.println(message);
+        try {
+            if (!GraphicsEnvironment.isHeadless()) {
+                JOptionPane.showMessageDialog(null, message, "입금콕", JOptionPane.ERROR_MESSAGE);
+            }
+        } catch (Exception | Error e) {
+            // 창을 못 띄우면 위 출력으로 끝
         }
-        JOptionPane.showMessageDialog(null, message, "입금콕", JOptionPane.ERROR_MESSAGE);
     }
 }

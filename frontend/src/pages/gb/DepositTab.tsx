@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, ApiError, dateTime, errorMessage, won } from '../../api'
-import { useAuth } from '../../auth'
 import { ErrorBox, StatusBadge } from '../../components/Ui'
 import { depositText as T } from '../../texts/deposit'
 import { STATEMENT_TYPE_LABEL, type BankHeaderView, type GroupBuy, type MatchResponse, type MatchRow, type OrderBrief, type PreviewResponse, type StatementType, type UploadResponse, type UploadSummary } from '../../types'
-import ScreenshotDeposits from './ScreenshotDeposits'
 import TossFileGuide from './TossFileGuide'
 
 interface Props { groupBuy: GroupBuy; reload: () => void }
 
 /** 거래내역을 올릴 때 알림창으로도 띄우는 서버 오류 */
-const ALERT_CODES = ['STATEMENT_HEADER_MISMATCH', 'STATEMENT_BANK_TYPE_MISSING', 'STATEMENT_PDF_NO_TEXT', 'STATEMENT_PDF_NO_TEXT_FILE_ONLY', 'STATEMENT_FILE_PASSWORD_REQUIRED', 'STATEMENT_FILE_PASSWORD_WRONG']
+const ALERT_CODES = ['STATEMENT_HEADER_MISMATCH', 'STATEMENT_BANK_TYPE_MISSING', 'STATEMENT_PDF_NO_TEXT', 'STATEMENT_FILE_PASSWORD_REQUIRED', 'STATEMENT_FILE_PASSWORD_WRONG']
 
 /** 고른 파일의 종류: .pdf 면 PDF, 나머지는 엑셀 (CSV 도 엑셀로 본다) */
 function typeOf(file: File | null): StatementType {
@@ -21,11 +19,10 @@ function typeOf(file: File | null): StatementType {
 /** 같은 입금 계좌를 쓰는 다른 공구의 주문이면 앞에 공구 제목을 붙인다 (2026-10-27) */
 function orderLabel(o: OrderBrief, groupBuyId: number) {
   const other = o.groupBuyId !== groupBuyId ? `[${o.groupBuyTitle}] ` : ''
-  return `${other}${o.orderNo}번 ${o.nickname ? o.nickname + ' / ' : ''}${o.depositorName ?? ''} · 전화 뒷자리 ${o.phoneLast4 || '-'} · ${won(o.expectedAmount)}`
+  return `${other}${o.orderNo}번 ${o.bandName}${o.depositorName ? ' / 입금자명 ' + o.depositorName : ''} · ${won(o.expectedAmount)}`
 }
 
 export default function DepositTab({ groupBuy, reload }: Props) {
-  const { me } = useAuth()
   const [file, setFile] = useState<File | null>(null)
   const [banks, setBanks] = useState<BankHeaderView[]>([])
   const [bankName, setBankName] = useState('')
@@ -44,7 +41,7 @@ export default function DepositTab({ groupBuy, reload }: Props) {
   const [showCriteria, setShowCriteria] = useState(false)
   const [showTossGuide, setShowTossGuide] = useState(false)
   const [showHandled, setShowHandled] = useState(false)
-  const base = `/api/seller/group-buys/${groupBuy.id}/deposits`
+  const base = `/api/group-buys/${groupBuy.id}/deposits`
 
   const loadMatch = useCallback(async () => {
     try {
@@ -66,7 +63,7 @@ export default function DepositTab({ groupBuy, reload }: Props) {
 
   useEffect(() => {
     loadMatch()
-    api.get<{ banks: BankHeaderView[] }>('/api/seller/bank-settings').then((s) => setBanks(s.banks)).catch(() => undefined)
+    api.get<{ banks: BankHeaderView[] }>('/api/bank-settings').then((s) => setBanks(s.banks)).catch(() => undefined)
   }, [loadMatch])
 
   function formData() {
@@ -213,7 +210,7 @@ export default function DepositTab({ groupBuy, reload }: Props) {
             </label>
           </div>
           {!bank && bankName && (
-            <div className="warn-box small">{T.bankTypeMissing(bankName, STATEMENT_TYPE_LABEL[fileType])} <Link to="/seller/bank">입금 대조 은행 설정</Link></div>
+            <div className="warn-box small">{T.bankTypeMissing(bankName, STATEMENT_TYPE_LABEL[fileType])} <Link to="/settings">설정</Link></div>
           )}
           {bank && (
             <div className="small">
@@ -222,7 +219,7 @@ export default function DepositTab({ groupBuy, reload }: Props) {
               <span className="chip">거래일시: {bank.values.dateColumn}</span>
               {bank.values.accountLabel && <span className="chip">계좌번호: {bank.values.accountLabel}</span>}
               {bank.values.typeColumn && <span className="chip">거래 구분: {bank.values.typeColumn}</span>}
-              <Link to="/seller/bank" className="small" style={{ marginLeft: 8 }}>입금 대조 은행 설정</Link>
+              <Link to="/settings" className="small" style={{ marginLeft: 8 }}>입금 대조 은행 설정</Link>
             </div>
           )}
         </div>
@@ -254,9 +251,6 @@ export default function DepositTab({ groupBuy, reload }: Props) {
           </div>
         )}
       </div>
-
-      {/* 관리자가 "은행앱 화면 캡처로 올리기"를 끄면 숨긴다 (2026-11-09, 서버도 막음) */}
-      {me?.depositCaptureEnabled !== false && <ScreenshotDeposits groupBuy={groupBuy} onSaved={loadMatch} />}
 
       <ErrorBox message={error} />
       {notice && <div className="success-box">{notice}</div>}
@@ -357,7 +351,7 @@ export default function DepositTab({ groupBuy, reload }: Props) {
           <h3>올린 파일</h3>
           {uploads.map((u) => (
             <div key={u.id} className="row between small" style={{ padding: '4px 0' }}>
-              <span>{u.fileName ?? (u.source === 'SCREENSHOT' ? '스크린샷' : '')} · 입금 {u.rowCount}건 · 확정 {u.usedCount}건 · {dateTime(u.uploadedAt)}</span>
+              <span>{u.fileName ?? ''} · 입금 {u.rowCount}건 · 확정 {u.usedCount}건 · {dateTime(u.uploadedAt)}</span>
               <button className="btn small danger" onClick={() => deleteUpload(u.id)} disabled={u.usedCount > 0}>지우기</button>
             </div>
           ))}

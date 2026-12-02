@@ -21,7 +21,8 @@ v1(입금콕 웹 서비스: 주문서 링크 + 입금 대조 + 픽업 체크)은
 - 사용자가 금지한 기술은 없다. 더 나은 기술·기능이 있으면 쓴다 (2026-10-20 사용자).
 - 문구 쓰는 법 (2026-10-26 사용자): 처음 쓰는 사람 기준으로 짧고 헷갈리지 않게. 쓸데없이 늘어진 괄호 설명은 쓰지 않고 꼭 필요한 짧은 표시만 괄호로 둔다 ("닉네임 (선택)"). 쉼표는 항목 나열에만. 무엇을·누가를 빼지 않는다.
 
-## 기술 스택
-v1 기준: Java 21, Spring Boot 3.5.6, Maven(Wrapper), Spring Data JPA, Lombok, Flyway, H2, React(Vite+TS), 패키지 `com.depositcock`, 모노레포(`backend/`, `frontend/`).
-v2 실행 형태(판매자 PC 설치)와 범위는 `docs/v2/design.md` 13·15장에서 정한다. 정하기 전까지 위 스택을 기본으로 본다.
-실행·테스트(v1 기준): 백엔드 `cd backend && ./mvnw test`, 프론트 `cd frontend && npm run typecheck`. 자세한 건 README.md (아직 v1 내용).
+## 기술 스택 (v2, 2026-12-02 구현)
+Java 21, Spring Boot 3.5.6, Maven(Wrapper), Spring Data JPA, Lombok, Flyway, H2 파일 DB, React(Vite+TS), 패키지 `com.depositcock`, 모노레포(`backend/`, `frontend/`, `scripts/`).
+판매자 PC 설치형: 서버는 `127.0.0.1:17080`에만 열리고 로그인이 없다. 설치 파일은 `scripts/build-app.sh`(jpackage)와 `.github/workflows/release.yml` (`docs/v2/design.md` 13-5-9).
+실행·테스트: 백엔드 `cd backend && ./mvnw test`, 프론트 `cd frontend && npm run typecheck`, 개발 실행 `./mvnw spring-boot:run` + `npm run dev`. 자세한 건 README.md.
+밴드 API는 Claude 클라우드 서버에서 막혀 있어 테스트는 가짜 밴드(`FakeBandApi`)로 한다. 실제 호출 확인 목록은 `docs/v2/design.md` 10-1.

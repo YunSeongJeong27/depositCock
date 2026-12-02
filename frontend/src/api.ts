@@ -1,6 +1,5 @@
-// 백엔드 API 호출. 로그인 토큰은 httpOnly 쿠키라 JS 에서 다루지 않는다 (credentials: 'include').
+// 입금콕 서버(판매자 PC 안 127.0.0.1) API 호출. 로그인 없음 (판매자 한 명, docs/v2/design.md 13-2)
 import { commonText } from './texts/common'
-import type { ReceiveMethod, SellerOrder } from './types'
 
 /** 서버 오류 응답: message = detail (화면에 보여줄 문구), code = 서버 ErrorCode 이름 */
 export class ApiError extends Error {
@@ -15,24 +14,28 @@ export class ApiError extends Error {
   }
 }
 
-// 쓰기 요청에 항상 붙이는 헤더. 서버(CsrfHeaderFilter)는 이 헤더가 없는 /api 쓰기 요청을 거부한다 (CSRF 방어).
-const CSRF_HEADER = { 'X-Requested-With': 'depositcock' }
+// 모든 요청에 붙이는 헤더. 서버(LocalOnlyFilter)는 이 헤더가 없는 /api 요청을 거부한다.
+// 판매자 브라우저에 열린 다른 웹사이트가 입금콕을 몰래 부르지 못하게 하는 장치 (13-5-9)
+const APP_HEADER = { 'X-Requested-With': 'depositcock' }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = { ...CSRF_HEADER }
-  const init: RequestInit = { method, credentials: 'include', headers }
+async function send(method: string, url: string, body?: unknown): Promise<Response> {
+  const headers: Record<string, string> = { ...APP_HEADER }
+  const init: RequestInit = { method, headers }
   if (body instanceof FormData) {
     init.body = body
   } else if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
     init.body = JSON.stringify(body)
   }
-  const res = await fetch(url, init)
-  // 판매자·관리자 화면에서 로그인이 만료되면 로그인 화면으로 보낸다 (/api/me 는 로그인 확인용이라 제외)
-  if (res.status === 401 && (url.startsWith('/api/seller') || url.startsWith('/api/admin'))
-      && !window.location.pathname.startsWith('/login')) {
-    window.location.href = '/login?expired=1'
+  try {
+    return await fetch(url, init)
+  } catch {
+    throw new ApiError(0, commonText.serverDown, null)
   }
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await send(method, url, body)
   const text = await res.text()
   let data: any = null
   if (text) {
@@ -43,9 +46,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     }
   }
   if (!res.ok) {
-    const message =
-      (data && typeof data === 'object' && (data.detail || data.message)) ||
-      (res.status === 401 ? commonText.loginRequired : commonText.requestFailed(res.status))
+    const message = (data && typeof data === 'object' && (data.detail || data.message)) || commonText.requestFailed(res.status)
     throw new ApiError(res.status, message, data)
   }
   return data as T
@@ -58,30 +59,40 @@ export const api = {
   del: <T>(url: string) => request<T>('DELETE', url),
 }
 
+/** 파일 내려받기 (엑셀). 전용 헤더가 필요해서 링크 대신 fetch 로 받는다 */
+export async function download(url: string, fallbackName: string) {
+  const res = await send('GET', url)
+  if (!res.ok) {
+    let data: any = null
+    try {
+      data = await res.json()
+    } catch {
+      // 본문이 JSON 이 아님
+    }
+    throw new ApiError(res.status, data?.detail ?? commonText.requestFailed(res.status), data)
+  }
+  const blob = await res.blob()
+  const disposition = res.headers.get('Content-Disposition') ?? ''
+  const match = /filename\*=UTF-8''([^;]+)/.exec(disposition)
+  const name = match ? decodeURIComponent(match[1]) : fallbackName
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = name
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) return e.message
   if (e instanceof Error) return e.message
   return String(e)
 }
 
-/** 이름 비교용: 공백을 모두 지운다 ("김 지영" = "김지영", 서버 Texts.squash 와 같음) */
-export function squash(v: string | null | undefined): string {
-  return (v ?? '').replace(/\s+/g, '')
-}
-
-/** 판매자 확인을 기다리는 고객 환불 신청 (주문 목록·수령 체크가 같이 씀) */
-export function refundPending(o: SellerOrder): boolean {
-  return o.active && o.refundRequestedAt !== null && o.refundRejectedAt === null
-}
-
-/** 상품·수량 한 줄: "파프리카 2개, 차돌 1개" (서버 CustomerOrder.itemsText 와 같은 모양) */
+/** 상품·수량 한 줄: "양념게장 1.5KG 2개, 간장게장 1.5KG 1개" (서버 CustomerOrder.itemsText 와 같은 모양) */
 export function itemsText(items: { productName: string; quantity: number }[]): string {
   return items.map((i) => `${i.productName} ${i.quantity}개`).join(', ')
-}
-
-/** 수령 방법 한 줄: "배송" / "픽업 · 캐파점" */
-export function receiveText(o: { receiveMethod: ReceiveMethod; pickupPointName: string | null }): string {
-  return o.receiveMethod === 'DELIVERY' ? '배송' : `픽업${o.pickupPointName ? ' · ' + o.pickupPointName : ''}`
 }
 
 export function won(n: number | null | undefined): string {
@@ -96,19 +107,7 @@ export function dateTime(s: string | null | undefined): string {
   return d.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-/**
- * 목록 화면용 휴대폰 가림: "010-1234-5678" → "010-****-5678".
- * 개인정보의 안전성 확보조치 기준 "출력(화면표시) 시 용도에 따라 출력 항목 최소화" 때문에, 목록에서는 가리고
- * 연락이 필요한 주문 상세에서만 전체를 보인다 (2026-10-15). 검색은 전체 번호로도 된다.
- */
-export function maskPhone(phone: string | null | undefined): string {
-  if (!phone) return ''
-  const d = phone.replace(/\D/g, '')
-  if (d.length < 8) return phone
-  return `${d.slice(0, 3)}-****-${d.slice(-4)}`
-}
-
-/** 표용 짧은 시각: "10/15 16:42" */
+/** 표용 짧은 시각: "12/2 16:42" */
 export function shortTime(s: string | null | undefined): string {
   if (!s) return '-'
   const d = new Date(s)
@@ -117,7 +116,20 @@ export function shortTime(s: string | null | undefined): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-/** 브라우저 저장소 읽기 (사생활 보호 모드 등에서 막혀 있으면 null). 화면 편의용 값만 둔다 */
+/** "3분 전" 같은 지난 시간 */
+export function ago(s: string | null | undefined): string {
+  if (!s) return '-'
+  const d = new Date(s)
+  if (isNaN(d.getTime())) return s
+  const minutes = Math.floor((Date.now() - d.getTime()) / 60000)
+  if (minutes < 1) return '방금'
+  if (minutes < 60) return `${minutes}분 전`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}시간 전`
+  return shortTime(s)
+}
+
+/** 브라우저 저장소 읽기 (막혀 있으면 null). 화면 편의용 값만 둔다 */
 export function storageGet(key: string): string | null {
   try {
     return localStorage.getItem(key)
@@ -126,7 +138,6 @@ export function storageGet(key: string): string | null {
   }
 }
 
-/** 브라우저 저장소 쓰기. 저장 못 해도 화면은 동작한다 */
 export function storageSet(key: string, value: string) {
   try {
     localStorage.setItem(key, value)
@@ -148,4 +159,9 @@ export async function copyText(text: string): Promise<boolean> {
     document.body.removeChild(area)
     return ok
   }
+}
+
+/** 이름 비교용: 공백을 모두 지운다 */
+export function squash(v: string | null | undefined): string {
+  return (v ?? '').replace(/\s+/g, '')
 }

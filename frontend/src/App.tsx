@@ -1,64 +1,49 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
-import { useAuth } from './auth'
-import SellerLayout from './components/SellerLayout'
-import { SiteFooter } from './components/Ui'
-import Home from './pages/Home'
-import Login from './pages/Login'
-import Signup from './pages/Signup'
-import Privacy from './pages/Privacy'
-import Terms from './pages/Terms'
-import GroupBuyList from './pages/seller/GroupBuyList'
-import GroupBuyForm from './pages/seller/GroupBuyForm'
-import GroupBuyDetail from './pages/seller/GroupBuyDetail'
-import Profile from './pages/seller/Profile'
-import BankSettings from './pages/seller/BankSettings'
-import AdminSellers from './pages/admin/AdminSellers'
-import PublicOrder from './pages/public/PublicOrder'
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { api } from './api'
+import { Brand } from './components/Ui'
+import { commonText } from './texts/common'
+import type { AppSettings } from './types'
+import GroupBuyList from './pages/GroupBuyList'
+import GroupBuyNew from './pages/GroupBuyNew'
+import GroupBuyEdit from './pages/GroupBuyEdit'
+import GroupBuyDetail from './pages/gb/GroupBuyDetail'
+import SettingsPage from './pages/SettingsPage'
 
-function RequireLogin({ children, admin }: { children: ReactNode; admin?: boolean }) {
-  const { me, loading } = useAuth()
-  if (loading) return <div className="page-loading">불러오는 중…</div>
-  if (!me) return <Navigate to="/login" replace />
-  if (admin && me.role !== 'ADMIN') return <Navigate to="/seller" replace />
-  return <>{children}</>
-}
-
+/** 입금콕 v2: 판매자 PC 에서 혼자 쓰는 화면. 로그인 없음 (docs/v2/design.md 13-2) */
 export default function App() {
+  const path = useLocation().pathname
+  const [bandConnected, setBandConnected] = useState<boolean | null>(null)
+  const refreshConnection = useCallback(() => {
+    api.get<AppSettings>('/api/settings').then((s) => setBandConnected(s.bandConnected)).catch(() => setBandConnected(null))
+  }, [])
+  useEffect(refreshConnection, [refreshConnection, path])
+  // 공구 상세(주문 표)는 PC 에서 더 넓게
+  const wider = /^\/group-buys\/\d+$/.test(path)
   return (
-    <>
-      <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
-        <Route path="/privacy" element={<Privacy />} />
-        <Route path="/terms" element={<Terms />} />
-        <Route path="/g/:token" element={<PublicOrder />} />
-        <Route
-          element={
-            <RequireLogin>
-              <SellerLayout />
-            </RequireLogin>
-          }
-        >
-          <Route path="/seller" element={<GroupBuyList />} />
-          <Route path="/seller/group-buys/new" element={<GroupBuyForm />} />
-          <Route path="/seller/group-buys/:id/edit" element={<GroupBuyForm />} />
-          <Route path="/seller/group-buys/:id" element={<GroupBuyDetail />} />
-          <Route path="/seller/profile" element={<Profile />} />
-          <Route path="/seller/bank" element={<BankSettings />} />
-          <Route
-            path="/admin"
-            element={
-              <RequireLogin admin>
-                <AdminSellers />
-              </RequireLogin>
-            }
-          />
-        </Route>
-        <Route path="*" element={<div className="container"><h2>페이지를 찾을 수 없습니다.</h2></div>} />
-      </Routes>
-      <SiteFooter />
-    </>
+    <div>
+      <header className={`topbar${wider ? ' wider' : ''}`}>
+        <Link to="/" className="brand"><Brand /></Link>
+        <nav>
+          <NavLink to="/" end>공구</NavLink>
+          <NavLink to="/settings">설정</NavLink>
+        </nav>
+      </header>
+      {bandConnected === false && !path.startsWith('/settings') && (
+        <div className="banner warn">{commonText.bandNotConnected} <Link to="/settings">설정으로 가기</Link></div>
+      )}
+      <main className={`container wide${wider ? ' wider' : ''}`}>
+        <Routes>
+          <Route path="/" element={<GroupBuyList />} />
+          <Route path="/group-buys" element={<GroupBuyList />} />
+          <Route path="/group-buys/new" element={<GroupBuyNew />} />
+          <Route path="/group-buys/:id/edit" element={<GroupBuyEdit />} />
+          <Route path="/group-buys/:id" element={<GroupBuyDetail />} />
+          <Route path="/settings" element={<SettingsPage onChanged={refreshConnection} />} />
+          <Route path="*" element={<h2>화면을 찾을 수 없습니다.</h2>} />
+        </Routes>
+      </main>
+      <footer className="footer">입금콕 · 이 PC 안에서만 열리는 화면입니다</footer>
+    </div>
   )
 }

@@ -13,7 +13,7 @@ v1(입금콕 웹 서비스)은 `v1/main`·`v1/dev` 브랜치로 옮겼다 (14장
 
 ## 0. 새 대화방(에이전트)이 처음 할 일
 
-1. 이 문서를 끝까지 읽는다. 사진은 `docs/v2/images/` (16장 목록). 밴드 가이드 원문(받은 페이지 전부)은 `docs/v2/밴드API-가이드-원문.md`.
+1. 이 문서를 끝까지 읽는다. 사진은 `docs/v2/images/` (17장 목록). 구현 현황은 16장. 밴드 가이드 원문(받은 페이지 전부)은 `docs/v2/밴드API-가이드-원문.md`.
 2. 루트 `CLAUDE.md`의 사용자 대화 규칙을 지킨다. 특히:
    - 짧고 직접적으로. 주어(누가·무엇을)를 빼지 않는다. "그쪽", "회사", "프로그램" 같은 가리킴 말 대신 이름을 쓴다.
    - 확인한 것과 판단을 구분해 표시한다. 확인하지 않은 것을 찾아온 사실처럼 말하지 않는다.
@@ -395,6 +395,7 @@ API를 부를 때 실제로 붙는 것은 **access token**이다. Client ID/Secr
 | 댓글 삭제 | `POST /v2/band/post/comment/remove` (band_key, post_key, comment_key) | Kotlin. **공식 가이드와 같음 (8-9)** |
 | 권한 조회 | `GET /v2/band/permissions` (band_key, permissions=`posting,commenting,contents_deletion`) | JS·Kotlin. **공식 가이드와 같음 (8-8)** |
 | 글 쓰기 | `POST /v2.2/band/post/create` (band_key, content, do_push) | Kotlin. 공식 가이드는 받지 않음 (v2에서 안 씀) |
+| POST 값 보내는 법 | 댓글 작성·삭제의 값(access_token, band_key, post_key, body·comment_key)을 **쿼리**로 보냄 | JS·Kotlin·TypeScript(BeiyanYunyi/band-pot) 예제. Ruby 예제(iyaacs)는 form body. 공식 가이드에는 없음 → v2는 쿼리로 보냄 (10-1 #12) |
 
 v1 때 직접 실행해 본 것 (v1 `docs/design.md` 8장, 2026-10)
 - 토큰 없음 → "unauthorized", 가짜 토큰 → HTTP 401 `{"result_data":{"message":"oauth error","detail":{"error":"invalid_token","error_description":""}},"result_code":300}` (result_code 300은 공식 오류 처리 표 8-5에 없다)
@@ -429,6 +430,8 @@ v1 때 직접 실행해 본 것 (v1 `docs/design.md` 8장, 2026-10)
 9. 확인 댓글 본문 길이 제한 (3001, 8-5)
 10. 확인 댓글 본문에 `<band:refer user_key="…">닉네임</band:refer>`를 넣으면 밴드에서 멘션(소환)으로 보이는지. 가이드에는 글·댓글 본문 안의 태그 예시만 있고, 댓글 작성 때 넣어도 되는지는 없다
 11. 실패 응답 result_data의 두 번째 필드 이름 (가이드 표는 message가 두 번, v1 때 실제 응답은 detail, 8-5)
+12. 댓글 작성·삭제(POST)를 쿼리 값으로 보내도 되는지 (v2 구현은 쿼리, 9장)
+13. 확인 댓글을 보낸 뒤 다음 가져오기에서 그 댓글을 찾아 [밴드에서 지우기]가 되는지 (판매자 user_key 비교 + 본문 비교, 13-5-4)
 
 ---
 
@@ -578,7 +581,7 @@ v2에 필요 없는 것 [제안] (사용자 결정 2026-11-25 "서버가 필요�
 - 기본 브랜치는 그대로 `main`(= v2). 새 대화방·새 clone은 v2를 연다.
 - CI(`.github/workflows/ci.yml`): `main`·`dev`로 가는 PR과 push마다 돈다 → v2에 그대로 적용. v1 쪽 `ci.yml`은 `v1/dev`·`v1/main` 대상으로 바꿨다.
 - v1 작업 중이던 PR #11(아이디·가입 이메일 인증·계정 찾기)은 대상을 `v1/dev`로 바꿨다 (v2에 섞이지 않게).
-- `README.md`, 루트 `docs/design.md`, `docs/점검기록-*.md`는 v1 내용이다 (맨 위에 v2 안내만 붙임). v2 개발을 시작하면서 README를 v2로 바꾼다 [제안].
+- 루트 `docs/design.md`, `docs/점검기록-*.md`는 v1 내용이다 (맨 위에 v2 안내만 붙임). `README.md`는 2026-12-02 v2 내용으로 바꿨다.
 - 사용자 맥북: 로컬 `main`·`dev`에서 `git pull`하면 v2가 들어온다. v1을 보려면 `git fetch origin` 뒤 `git switch v1/dev` (원격 `v1/dev`를 따라가는 로컬 브랜치가 생김). 지운 `v2/*` 추적 참조는 `git fetch --prune`으로 정리.
 
 ---
@@ -595,7 +598,34 @@ Q1·Q2·Q3·Q4·Q7·Q9는 2026-12-02 답을 2장으로 옮겼다. Q6은 2026-11-
 
 ---
 
-## 16. 사진 목록 (`docs/v2/images/`)
+## 16. 구현 기록 (2026-12-02, 작업 브랜치 `ccr-dcc423a3-el80fz`)
+
+사용자 요청 (2026-11-30): "만들기전에 질문할꺼 지금물어봐 없으면 … 바로 전부 구현하고" → 15장 답(2026-12-02)을 받고 구현함.
+
+구현한 것 [사실, 코드·테스트]
+- 백엔드: 13-2 지우는 것 전부 지움 (로그인·관리자·요금제·메일·고객 주문 링크·비전 AI·PostgreSQL·Docker). 판매자 테이블과 seller_id 없이 새 V1 스키마.
+- 밴드 API 클라이언트 `band/BandHttpClient`: 8장 주소·파라미터 그대로. 호출 사이 최소 간격 `BandCallGate` (기본 10초, 설정에서 바꿈), 1003이면 더 쉬고 한 번 더. result_code → 화면 문구 (8-5). 토큰이 든 주소는 로그·화면에 남기지 않음.
+- 공구 등록(밴드 → 글 → 상품·용량·자동 인식 문구), 주문 방법 안내 문구, 같은 문구가 여러 상품에 있을 때 안내.
+- 댓글 해석 `commentorder/CommentParser` (13-5-2), 구매자별 집계 `OrderAggregator`, 주문 자동 반영 `CommentOrders` (13-5-3), 자동 가져오기 `SyncScheduler` (5초마다 차례가 된 공구).
+- 확인 댓글 `reply/*` (13-5-4): 구매자별 초안 → [보내기] → `ReplySender`가 하나씩 → 다음 가져오기 때 찾아 두고 [밴드에서 지우기].
+- 입금 대조·수령·엑셀: v1 코드를 판매자 한 명 구조로 고침. 1시간 규칙은 댓글 시각 기준.
+- 설치 앱: `-Ddepositcock.desktop=true`로 켜면 데이터 폴더 준비, 이미 켜져 있으면 브라우저만 열고 끝, 브라우저 열기, 메뉴 막대 아이콘 [열기]·[끄기]. 포트 17080 [제안: 흔하지 않은 번호]. 아이콘을 못 만드는 환경에서도 꺼지지 않음.
+- `/api` 보안 필터 `app/LocalOnlyFilter`: 전용 헤더 + Host(localhost) 확인 (13-5-9).
+- 프론트: 공구 목록, 새 공구 등록, 공구 상세(주문·댓글·확인 댓글·입금 대조·수령 체크), 설정(밴드 연결·주기·확인 댓글 문구·입금 대조 은행 설정·입금콕 끄기).
+- 설치 파일: `scripts/build-app.sh` (jpackage, 맥 dmg·Windows msi·app-image), `.github/workflows/release.yml` (맥·Windows 서버에서 만들어 Artifacts에 올림).
+
+확인한 것 [사실, Claude 클라우드 서버에서 직접 실행]
+- 백엔드 테스트 195개 통과 (가짜 밴드 `FakeBandApi`로 댓글 가져오기·주문 반영·확인 댓글·입금 대조·설정·보안 필터, `MockRestServiceServer`로 밴드 응답 읽기). 프론트 타입 검사·빌드 통과.
+- jar 를 띄우고 가짜 밴드 서버(파이썬)로 브라우저(Playwright)에서 토큰 연결 → 공구 등록 → 자동 가져오기 → 확인 필요 댓글 정하기 → 확인 댓글 보내기 → 새 댓글 반영까지 눌러 봄. 콘솔 오류 없음.
+- 리눅스에서 jpackage app-image 를 만들어 설치 앱 모드로 실행: 켜짐, 두 번째 실행은 이미 켜져 있어 끝남, [입금콕 끄기]로 꺼짐.
+
+확인하지 못한 것 [미확인]
+- 실제 밴드 API 호출 전부 (10-1). 윤성님 맥북에서 토큰을 받은 뒤 확인한다.
+- 맥 .dmg·Windows .msi 만들기와 실행 (Claude 클라우드 서버는 리눅스). GitHub Windows 서버에 WiX Toolset이 있는지 모름 → 없으면 release.yml이 앱 폴더 zip을 대신 올린다. Windows에서 `./mvnw`를 Git Bash로 돌리는 것도 돌려 보지 않음.
+- 맥 메뉴 막대 아이콘·브라우저 자동 열기 (리눅스 시험 환경에는 화면이 없음).
+- 설치 앱 이름: 설치 파일·앱 폴더 이름은 `DepositCock`(영문)으로 했다. jpackage 이름에 한글을 넣었을 때 맥·Windows에서 문제없는지 확인하지 않아서다 [제안]. 화면 제목·메뉴는 "입금콕".
+
+## 17. 사진 목록 (`docs/v2/images/`)
 
 | 파일 | 내용 | 받은 날 |
 |---|---|---|

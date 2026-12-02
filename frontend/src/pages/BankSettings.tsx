@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, dateTime, errorMessage } from '../../api'
-import { ErrorBox } from '../../components/Ui'
-import { depositText as T } from '../../texts/deposit'
-import { STATEMENT_TYPE_LABEL, type BankHeaderValues, type BankHeaderView, type StatementType } from '../../types'
+import { api, dateTime, errorMessage } from '../api'
+import { ErrorBox } from '../components/Ui'
+import { depositText as T } from '../texts/deposit'
+import { STATEMENT_TYPE_LABEL, type BankHeaderValues, type BankHeaderView, type StatementType } from '../types'
 
 interface Alias { id: number; depositorName: string; customerId: number; customerLabel: string; createdAt: string }
-/** GET /api/seller/bank-settings: 은행·파일 종류별 헤더(컬럼)명 + 입금자 별칭 */
+/** GET /api/bank-settings: 은행·파일 종류별 헤더(컬럼)명 + 입금자 별칭 */
 interface Settings { banks: BankHeaderView[]; aliases: Alias[] }
 
 /** 수정 칸: 은행 이름·파일 종류 + 헤더(컬럼)명. adding 이면 새로 추가 (2026-10-27) */
@@ -24,7 +24,7 @@ function toForm(bankName: string, fileType: StatementType, v: BankHeaderValues |
   }
 }
 
-/** "입금 대조 은행 설정" 화면 (2026-11-09 이름 바꿈, 전에는 "은행 거래내역 헤더(컬럼) 설정"): 은행별 헤더(컬럼)명 (은행마다 달라서) + 저장된 입금자 별칭 관리 */
+/** 설정 화면의 "입금 대조 은행 설정": 은행별 헤더(컬럼)명 (은행마다 달라서) + 저장된 입금자 별칭 관리 (v1 그대로) */
 export default function BankSettings() {
   const [banks, setBanks] = useState<BankHeaderView[]>([])
   const [aliases, setAliases] = useState<Alias[]>([])
@@ -34,7 +34,7 @@ export default function BankSettings() {
   const [notice, setNotice] = useState<string | null>(null)
 
   const load = () => {
-    api.get<Settings>('/api/seller/bank-settings')
+    api.get<Settings>('/api/bank-settings')
       .then((s) => {
         setBanks(s.banks)
         setAliases(s.aliases)
@@ -48,7 +48,7 @@ export default function BankSettings() {
     if (!form) return
     setError(null)
     try {
-      const saved = await api.put<BankHeaderView>('/api/seller/bank-headers', form)
+      const saved = await api.put<BankHeaderView>('/api/bank-headers', form)
       setNotice(T.bankSaved(saved.bankName, STATEMENT_TYPE_LABEL[saved.fileType]))
       setForm(null)
       load()
@@ -63,7 +63,7 @@ export default function BankSettings() {
     if (!confirm(b.source === 'CUSTOM' ? T.confirmRemoveBank(b.bankName, type) : T.confirmRevert(b.bankName, type))) return
     setError(null)
     try {
-      await api.del(`/api/seller/bank-headers?bankName=${encodeURIComponent(b.bankName)}&fileType=${b.fileType}`)
+      await api.del(`/api/bank-headers?bankName=${encodeURIComponent(b.bankName)}&fileType=${b.fileType}`)
       if (form?.bankName === b.bankName && form.fileType === b.fileType) setForm(null)
       load()
     } catch (e) {
@@ -74,7 +74,7 @@ export default function BankSettings() {
   async function removeAlias(id: number) {
     if (!confirm(T.confirmRemove)) return
     try {
-      await api.del(`/api/seller/aliases/${id}`)
+      await api.del(`/api/aliases/${id}`)
       load()
     } catch (e) {
       setError(errorMessage(e))
@@ -87,7 +87,7 @@ export default function BankSettings() {
 
   return (
     <div>
-      <h1>입금 대조 은행 설정</h1>
+      <h2>입금 대조 은행 설정</h2>
       <div className="card">
         <div className="row between">
           <h3>은행 종류별 헤더(컬럼)명</h3>
@@ -170,10 +170,10 @@ export default function BankSettings() {
         <p className="muted small">{T.aliasHelp}</p>
         <div className="table-wrap">
           <table className="stack">
-            <thead><tr><th>입금자명</th><th>고객</th><th>저장</th><th></th></tr></thead>
+            <thead><tr><th>입금자명</th><th>구매자</th><th>저장</th><th></th></tr></thead>
             <tbody>
               {aliases.map((a) => (
-                <tr key={a.id}><td className="stack-title">{a.depositorName}</td><td data-label="고객">{a.customerLabel}</td>
+                <tr key={a.id}><td className="stack-title">{a.depositorName}</td><td data-label="구매자">{a.customerLabel}</td>
                   <td className="small" data-label="저장" style={{ whiteSpace: 'nowrap' }}>{dateTime(a.createdAt)}</td>
                   <td className="stack-action"><button className="btn small danger" onClick={() => removeAlias(a.id)}>삭제</button></td></tr>
               ))}

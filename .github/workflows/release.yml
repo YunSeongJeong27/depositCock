@@ -1,0 +1,61 @@
+# 입금콕 설치 파일 만들기 (docs/v2/design.md 13-3·13-5-9, 2026-12-02 Q9: 맥 먼저, Windows 는 GitHub Actions).
+# jpackage 는 그 운영체제용 파일만 만들 수 있어서 맥 서버·Windows 서버에서 따로 만든다.
+# 실행: GitHub 저장소 → Actions → "설치 파일" → Run workflow. 끝나면 실행 화면 아래 Artifacts 에서 내려받는다.
+# 서명은 하지 않는다 (Q5 나중에 정함) → 판매자 PC 에서 처음 열 때 경고가 뜬다 (README "판매자 PC 에 설치").
+name: 설치 파일
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  package:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            label: 맥 (Apple 칩)
+            type: dmg
+          - os: windows-latest
+            label: Windows
+            type: msi
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 테스트
+        working-directory: backend
+        run: ./mvnw -B test
+      # Windows .msi 는 WiX Toolset 이 있어야 만들어진다. 없으면 이 단계가 실패하고 아래 앱 폴더(zip)만 올린다
+      - name: 설치 파일 (${{ matrix.type }})
+        id: installer
+        continue-on-error: true
+        run: ./scripts/build-app.sh ${{ matrix.type }}
+      - name: 설치 없이 여는 앱 폴더 (설치 파일을 못 만들었을 때)
+        if: steps.installer.outcome != 'success'
+        run: |
+          ./scripts/build-app.sh app-image
+          cd dist && 7z a DepositCock-app.zip DepositCock > /dev/null 2>&1 || zip -qr DepositCock-app.zip DepositCock
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DepositCock-${{ runner.os }}
+          path: |
+            dist/*.dmg
+            dist/*.msi
+            dist/*.zip
+          if-no-files-found: error

@@ -3,6 +3,9 @@ backend/target/
 backend/data/
 *.log
 
+# 설치 파일 (scripts/build-app.sh)
+dist/
+
 # frontend
 frontend/node_modules/
 frontend/dist/
